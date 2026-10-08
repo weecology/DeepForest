@@ -284,6 +284,101 @@ def test_random_pad_to():
     assert torch.equal(output_bboxes, bboxes)
 
 
+def test_pad_if_needed_pads_smaller_images():
+    """PadIfNeeded pads smaller images and leaves boxes unchanged (issue #1274)."""
+    transform = get_transform(augmentations="PadIfNeeded")
+
+    image = torch.randn(1, 3, 100, 100)
+    bboxes = torch.tensor([[[10., 10., 50., 50.]]])
+
+    output_image, output_bboxes = transform(image, bboxes)
+
+    assert output_image.shape == torch.Size([1, 3, 800, 800])
+    assert torch.equal(output_image[:, :, :100, :100], image)
+    assert torch.count_nonzero(output_image[:, :, 100:, :]) == 0
+    assert torch.equal(output_bboxes, bboxes)
+
+
+def test_pad_if_needed_leaves_larger_images_untouched():
+    """PadIfNeeded does not crop images larger than size (issue #1274)."""
+    transform = get_transform(augmentations={"PadIfNeeded": {"size": (800, 800)}})
+
+    image = torch.randn(1, 3, 900, 900)
+    bboxes = torch.tensor([[[10., 10., 50., 50.]]])
+
+    output_image, output_bboxes = transform(image, bboxes)
+
+    assert output_image.shape == torch.Size([1, 3, 900, 900])
+    assert torch.equal(output_image, image)
+    assert torch.equal(output_bboxes, bboxes)
+
+
+def test_pad_if_needed_exact_size_untouched():
+    """PadIfNeeded leaves images already at the target size unchanged."""
+    transform = get_transform(augmentations={"PadIfNeeded": {"size": (800, 800)}})
+
+    image = torch.randn(1, 3, 800, 800)
+    bboxes = torch.tensor([[[10., 10., 50., 50.]]])
+
+    output_image, output_bboxes = transform(image, bboxes)
+
+    assert output_image.shape == torch.Size([1, 3, 800, 800])
+    assert torch.equal(output_image, image)
+    assert torch.equal(output_bboxes, bboxes)
+
+
+@pytest.mark.parametrize(
+    ("height", "width", "expected_height", "expected_width"),
+    [(900, 500, 900, 800), (500, 900, 800, 900)],
+)
+def test_pad_if_needed_pads_only_smaller_axis(
+    height, width, expected_height, expected_width
+):
+    """Only axes smaller than size are padded; larger axes are untouched."""
+    transform = get_transform(augmentations={"PadIfNeeded": {"size": (800, 800)}})
+
+    image = torch.randn(1, 3, height, width)
+    bboxes = torch.tensor([[[10., 10., 50., 50.]]])
+
+    output_image, output_bboxes = transform(image, bboxes)
+
+    assert output_image.shape == torch.Size([1, 3, expected_height, expected_width])
+    assert torch.equal(output_image[:, :, :height, :width], image)
+    assert torch.equal(output_bboxes, bboxes)
+
+
+def test_pad_if_needed_inverse():
+    """Inverse removes the padding and restores the original image."""
+    transform = get_transform(augmentations={"PadIfNeeded": {"size": (800, 800)}})
+
+    image = torch.randn(1, 3, 100, 150)
+    bboxes = torch.tensor([[[10., 10., 50., 50.]]])
+
+    output_image, output_bboxes = transform(image, bboxes)
+    inverted_image, inverted_bboxes = transform.inverse(output_image, output_bboxes)
+
+    assert inverted_image.shape == image.shape
+    assert torch.equal(inverted_image, image)
+    assert torch.equal(inverted_bboxes, bboxes)
+
+
+def test_pad_if_needed_runs_after_crop():
+    """PadIfNeeded is applied after crop augmentations."""
+    transform = get_transform(
+        augmentations=[
+            {"PadIfNeeded": {"size": (256, 256)}},
+            {"RandomCrop": {"size": (200, 200), "p": 1.0}},
+        ]
+    )
+
+    image = torch.zeros(1, 3, 600, 600)
+    bboxes = torch.tensor([[[10., 10., 50., 50.]]])
+
+    output_image, _ = transform(image, bboxes)
+
+    assert output_image.shape == torch.Size([1, 3, 256, 256])
+
+
 def test_filter_boxes():
     """Test box filtering after augmentation."""
     boxes = torch.tensor([
