@@ -4,11 +4,12 @@ from deepforest.model import CropModel
 
 
 BOX_MODELS = [
-    "weecology/deepforest-bird",
-    "weecology/deepforest-tree",
-    "weecology/deepforest-livestock",
-    "weecology/everglades-bird-species-detector",
-    "weecology/everglades-nest-detection",
+    ("weecology/deepforest-bird", "retinanet"),
+    ("weecology/deepforest-tree", "retinanet"),
+    ("weecology/deepforest-tree-dinov3", "retinanet_dinov3"),
+    ("weecology/deepforest-livestock", "retinanet"),
+    ("weecology/everglades-bird-species-detector", "retinanet"),
+    ("weecology/everglades-nest-detection", "retinanet"),
 ]
 
 CROP_MODELS = [
@@ -33,13 +34,14 @@ def test_load_crop_models(repo_id):
     assert getattr(model, "label_dict", None) is not None
     assert getattr(model, "num_classes", None) is not None
 
-@pytest.mark.parametrize("repo_id", BOX_MODELS)
-def test_load_box_models(repo_id):
-        df = main.deepforest()
-        df.load_model(model_name=repo_id)
-        assert df.model is not None
-        # detection models should have label_dict on the underlying model
-        assert getattr(df.model, "label_dict", None) is not None
+@pytest.mark.parametrize("repo_id,architecture", BOX_MODELS)
+def test_load_box_models(repo_id, architecture):
+    df = main.deepforest(
+        config_args={"architecture": architecture, "model": {"name": repo_id}}
+    )
+    assert df.model is not None
+    # detection models should have label_dict on the underlying model
+    assert getattr(df.model, "label_dict", None) is not None
 
 @pytest.mark.parametrize("repo_id", POINT_MODELS)
 def test_load_point_models(repo_id):

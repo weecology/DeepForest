@@ -23,6 +23,9 @@ class RetinaNetHub(RetinaNet, PyTorchModelHubMixin):
         label_dict: dict = None,
         **kwargs,
     ):
+        if label_dict is not None:
+            self._validate_labels(num_classes, label_dict)
+
         backbone = torchvision.models.detection.retinanet_resnet50_fpn(
             weights=backbone_weights
         ).backbone
@@ -61,12 +64,7 @@ class RetinaNetHub(RetinaNet, PyTorchModelHubMixin):
 
         # Override class info if specified
         if num_classes is not None and label_dict is not None:
-            # Validate that num_classes matches label_dict
-            if len(label_dict) != num_classes:
-                raise ValueError(
-                    f"num_classes ({num_classes}) does not match the number of labels "
-                    f"in label_dict ({len(label_dict)})."
-                )
+            cls._validate_labels(num_classes, label_dict)
 
             if num_classes != model.num_classes:
                 warnings.warn(
@@ -83,6 +81,17 @@ class RetinaNetHub(RetinaNet, PyTorchModelHubMixin):
             model.update_config()
 
         return model
+
+    @staticmethod
+    def _validate_labels(num_classes: int, label_dict: dict) -> None:
+        """Validate that num_classes and label_dict are consistent."""
+        if len(label_dict) != num_classes:
+            raise ValueError(
+                f"num_classes ({num_classes}) does not match the number of labels "
+                f"in label_dict ({len(label_dict)})."
+            )
+        if len(set(label_dict.values())) != len(label_dict):
+            raise ValueError("Found duplicate label IDs in label_dict.")
 
     def _adjust_classes(self, num_classes):
         self.num_classes = num_classes
@@ -220,5 +229,9 @@ class Model(BaseModel):
                 topk_candidates=self.config.topk_candidates,
                 **hf_args,
             )
+
+        # Freeze the ResNet; the feature pyramid and heads are still trained.
+        if self.config.train.freeze_backbone:
+            model.backbone.body.requires_grad_(False)
 
         return model.to(map_location)
