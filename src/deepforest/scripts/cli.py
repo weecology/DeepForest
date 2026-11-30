@@ -7,7 +7,7 @@ from omegaconf import OmegaConf
 from deepforest.conf.schema import Config as StructuredConfig
 from deepforest.scripts.evaluate import evaluate
 from deepforest.scripts.predict import predict
-from deepforest.scripts.train import train
+from deepforest.scripts.train import export_checkpoint, train
 
 
 def main():
@@ -59,6 +59,12 @@ def main():
         default=[],
         dest="tags",
         help="Tag for the experiment (can be repeated, e.g. --tag baseline --tag v2). Applied to Comet if enabled.",
+    )
+    train_parser.add_argument(
+        "--export-hf",
+        action="store_true",
+        dest="export_hf",
+        help="After training, export the best checkpoint as a HuggingFace model to <log_dir>/hf_model and the last checkpoint to <log_dir>/hf_model_last.",
     )
 
     # Predict subcommand
@@ -113,6 +119,16 @@ def main():
         "-o", "--output", help="Path to save evaluation metrics summary CSV"
     )
 
+    # Export subcommand
+    export_parser = subparsers.add_parser(
+        "export",
+        help="Export a Lightning checkpoint from `deepforest train` as a HuggingFace model.",
+    )
+    export_parser.add_argument("checkpoint", help="Path to the .ckpt file")
+    export_parser.add_argument(
+        "-o", "--output", required=True, help="Folder to write the HuggingFace model to"
+    )
+
     # Show config subcommand
     subparsers.add_parser("config", help="Show the current config")
 
@@ -153,6 +169,7 @@ def main():
             resume=args.resume,
             experiment_name=args.experiment_name,
             tags=args.tags,
+            export_hf=args.export_hf,
         )
 
         sys.exit(0 if res else 1)
@@ -165,6 +182,9 @@ def main():
             output_path=args.output,
             save_predictions=args.save_predictions,
         )
+
+    elif args.command == "export":
+        export_checkpoint(args.checkpoint, args.output)
 
     elif args.command == "config":
         print(OmegaConf.to_yaml(cfg, resolve=True))
