@@ -185,3 +185,24 @@ def test_polygon_multiclass_reports_per_class_metrics():
     assert math.isclose(results["Bird_Recall"], 1.0, rel_tol=1e-5)
     assert "Tree_Precision" in results
     assert "Bird_Precision" in results
+
+
+def test_point_multiclass_compute_without_class_recall():
+    """Point task with several classes should compute without per-class
+    metrics instead of raising AttributeError on `_class_recall`."""
+    metric = RecallPrecision(task="point", label_dict={"A": 0, "B": 1})
+    pred = {
+        "points": torch.tensor([[10.0, 10.0], [50.0, 50.0]]),
+        "labels": torch.tensor([0, 1]),
+        "scores": torch.tensor([0.9, 0.8]),
+    }
+    target = {
+        "points": torch.tensor([[11.0, 11.0], [51.0, 50.0]]),
+        "labels": torch.tensor([0, 1]),
+    }
+    metric.update([pred], [target], ["img.png"])
+
+    result = metric.compute()
+
+    assert result["point_precision"] == 1.0
+    assert result["point_recall"] == 1.0

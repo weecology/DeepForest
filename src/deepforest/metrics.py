@@ -81,6 +81,7 @@ class RecallPrecision(Metric):
         # state since string labels cannot be stored as tensors)
         self.results: list[pd.DataFrame] = []
         self._all_results: pd.DataFrame = pd.DataFrame()
+        self._class_recall: pd.DataFrame | None = None
 
     def update(
         self,
@@ -185,6 +186,9 @@ class RecallPrecision(Metric):
         returned. Per-class recall and precision are included when more
         than one class is present in ``label_dict``.
         """
+        # Per-class recall is only computed below for box/polygon tasks
+        self._class_recall = None
+
         # Map numeric label IDs to strings
         if self.results:
             self._all_results = pd.concat(self.results, ignore_index=True)
@@ -206,7 +210,6 @@ class RecallPrecision(Metric):
                 )
         else:
             self._all_results = pd.DataFrame()
-            self._class_recall = None
 
         # Reduce precision and recall to per-image
         output = {
