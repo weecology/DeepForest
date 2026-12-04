@@ -27,7 +27,6 @@ distributed
 13_annotation
 17_airborne
 examples/simple_load_and_predict
-examples/Australia
 examples/nest_detection
 examples/Bird_FineTuning
 sample_test
