@@ -1,5 +1,5 @@
 import json
-import logging
+import math
 from pathlib import Path
 
 import torch
@@ -10,20 +10,25 @@ from deepforest.model import BaseModel
 from deepforest.models.dinov3 import Dinov3Model
 from deepforest.models.retinanet import RetinaNetHub
 
-logger = logging.getLogger(__name__)
+_HUB_ARGS = (
+    "revision",
+    "cache_dir",
+    "force_download",
+    "proxies",
+    "local_files_only",
+    "token",
+)
 
 
-def _read_hub_config(name: str | Path, revision: str | None = None) -> dict:
-    """Read config.json from a Hugging Face repository or local directory.
-
-    Args:
-        name: Repository ID or local directory.
-        revision: Repository revision.
-    """
+def _read_hub_config(name: str | Path, **hub_kwargs) -> dict:
+    """Read config.json from a Hugging Face repository or local directory."""
     if Path(name).is_dir():
         config_file = Path(name) / "config.json"
     else:
-        config_file = hf_hub_download(str(name), "config.json", revision=revision)
+        download_kwargs = {
+            k: v for k, v in hub_kwargs.items() if k in _HUB_ARGS and v is not None
+        }
+        config_file = hf_hub_download(str(name), "config.json", **download_kwargs)
     with open(config_file) as f:
         return json.load(f)
 
@@ -31,35 +36,53 @@ def _read_hub_config(name: str | Path, revision: str | None = None) -> dict:
 class RetinaNetDinov3Hub(RetinaNetHub):
     """RetinaNet with a DINOv3 vision transformer backbone.
 
-    The backbone weights are loaded from a DINOv3 repository on Hugging
-    Face. Note that Facebook's base weights are gated and require users
-    to request access to the model on Hugging Face before use.
+    When creating a new detector, encoder weights are loaded from a DINOv3
+    repository on Hugging Face. When loading a saved ``retinanet_dinov3``
+    checkpoint, the encoder is built from ``backbone_config`` and loaded
+    directly from ``model.safetensors``.
     """
 
     def __init__(
         self,
-        backbone_weights: str = "facebook/dinov3-vitl16-pretrain-lvd1689m",
+        backbone_weights: str | None = "facebook/dinov3-vitl16-pretrain-lvd1689m",
+        backbone_config: dict | None = None,
         num_classes: int = 1,
         nms_thresh: float = 0.05,
         score_thresh: float = 0.5,
-        label_dict: dict = None,
+        label_dict: dict | None = None,
         freeze_backbone: bool = False,
+        image_mean: list[float] | None = None,
+        image_std: list[float] | None = None,
+        *,
+        _hf_kwargs: dict | None = None,
         **kwargs,
     ):
         """
         Args:
-            backbone_weights: Hugging Face repository ID of the DINOv3 model.
+            backbone_weights: Hugging Face repository ID or local path of the
+                DINOv3 encoder.
+            backbone_config: Serialized transformer config dict. When provided,
+                builds the encoder skeleton with zero network calls instead of
+                downloading ``backbone_weights``.
             num_classes: Number of classes.
             nms_thresh: IoU threshold for non-maximum suppression.
             score_thresh: Minimum score for a prediction to be returned.
             label_dict: Mapping from label name to class ID.
             freeze_backbone: If True, the DINOv3 transformer is not trained.
                 The feature pyramid layers are always trained.
+            image_mean: Per-channel normalization mean.
+            image_std: Per-channel normalization std.
             **kwargs: Passed to torchvision RetinaNet.
         """
-        backbone = Dinov3Model(repo_id=backbone_weights)
-        if freeze_backbone:
-            backbone.model.requires_grad_(False)
+        backbone = Dinov3Model(
+            repo_id=backbone_weights,
+            backbone_config=backbone_config,
+            load_backbone_weights=backbone_config is None,
+            image_mean=image_mean,
+            image_std=image_std,
+            freeze_backbone=freeze_backbone,
+            **(_hf_kwargs or {}),
+        )
 
         # Three anchor scales for each of the four pyramid levels, as in torchvision
         # Note: It may be sensible to add an additional smaller scale at 16px for smaller
@@ -88,38 +111,40 @@ class RetinaNetDinov3Hub(RetinaNetHub):
             **{**detector_args, **kwargs},
         )
 
+        # Ensure all 4 pyramid strides (8, 16, 32, 64) divide padded image dims
+        # exact-integerly to avoid anchor stride drift on P6.
+        patch_h, patch_w = backbone._get_patch_size()
+        self.transform.size_divisible = math.lcm(patch_h, patch_w, 64)
+
         self.num_classes = num_classes
         self.label_dict = label_dict
         self.backbone_weights = backbone_weights
+        self.image_mean = backbone.image_mean
+        self.image_std = backbone.image_std
         self.kwargs = kwargs
 
         self.update_config()
 
     @classmethod
     def from_pretrained(
-        cls, pretrained_model_name_or_path, *, num_classes=None, label_dict=None, **kwargs
+        cls,
+        pretrained_model_name_or_path,
+        *,
+        num_classes=None,
+        label_dict=None,
+        **kwargs,
     ):
         """Load a trained model, or create a new one on a DINOv3 encoder.
 
-        A DINOv3 encoder repository (model type "dinov3_vit") has no
+        A DINOv3 encoder repository (model type ``"dinov3_vit"``) has no
         detection head. As with torchvision, we add this head on top of the
-        encoder and rebuild if the number of classes/labels differ from the 
-        requested checkpoint. A saved RetinaNetDinov3Hub is loaded with its
-        weights.
+        encoder and rebuild if the number of classes/labels differ from the
+        requested checkpoint. A saved ``RetinaNetDinov3Hub`` is loaded with
+        ``strict=True`` and zero encoder downloads when ``backbone_config``
+        is present.
         """
-        config = _read_hub_config(pretrained_model_name_or_path, kwargs.get("revision"))
-
-        # Arguments of PyTorchModelHubMixin.from_pretrained that control the download
-        # and are dropped when creating a new model on a DINOv3 encoder.
-        _HUB_ARGS = (
-            "revision",
-            "cache_dir",
-            "force_download",
-            "proxies",
-            "resume_download",
-            "local_files_only",
-            "token",
-        )
+        hub_kwargs = {k: v for k, v in kwargs.items() if k in _HUB_ARGS}
+        config = _read_hub_config(pretrained_model_name_or_path, **hub_kwargs)
 
         # Users must provide sufficient information to construct a detection
         # head.
@@ -135,15 +160,18 @@ class RetinaNetDinov3Hub(RetinaNetHub):
                 backbone_weights=str(pretrained_model_name_or_path),
                 num_classes=num_classes,
                 label_dict=label_dict,
+                _hf_kwargs=hub_kwargs,
                 **model_kwargs,
             )
 
         # Fail if we were given an incompatible model type.
-        if "backbone_weights" not in config:
+        if "backbone_config" not in config and "backbone_weights" not in config:
             raise ValueError(
                 f"{pretrained_model_name_or_path} is not a DINOv3 encoder or a "
                 "retinanet_dinov3 checkpoint. Check config.architecture."
             )
+
+        kwargs.setdefault("strict", True)
 
         return super().from_pretrained(
             pretrained_model_name_or_path,
@@ -154,7 +182,14 @@ class RetinaNetDinov3Hub(RetinaNetHub):
 
     def update_config(self):
         super().update_config()
-        self._hub_mixin_config["backbone_weights"] = self.backbone_weights
+        self._hub_mixin_config.update(
+            {
+                "backbone_weights": self.backbone_weights,
+                "backbone_config": self.backbone.model.config.to_dict(),
+                "image_mean": self.image_mean,
+                "image_std": self.image_std,
+            }
+        )
 
 
 class Model(BaseModel):
@@ -169,14 +204,19 @@ class Model(BaseModel):
         map_location: str | torch.device | None = None,
         **hf_args,
     ) -> RetinaNetDinov3Hub:
-        """Create a RetinaNet with a DINOv3 backbone
+        """Create a RetinaNet with a DINOv3 backbone.
+
         Args:
-            pretrained (str | Path | None): A DINOv3 encoder repository, or a trained retinanet_dinov3 model, see RetinaNetDinov3Hub.from_pretrained. None creates a new model on the default encoder
-            revision (str | None): Repository revision
-            map_location (str | torch.device | None): Device to load weights onto
-            **hf_args: Any other arguments to from_pretrained
+            pretrained: A DINOv3 encoder repository, or a trained
+                ``retinanet_dinov3`` model (see ``RetinaNetDinov3Hub.from_pretrained``).
+                ``None`` creates a new model on the default encoder.
+            revision: Repository revision.
+            map_location: Device to load weights onto.
+            **hf_args: Any other arguments to ``from_pretrained`` or
+                ``RetinaNetDinov3Hub``.
+
         Returns:
-            model: a pytorch nn module
+            model: a PyTorch ``nn.Module``.
         """
         model_args = {
             "num_classes": self.config.num_classes,
@@ -191,7 +231,7 @@ class Model(BaseModel):
         }
 
         if pretrained is None:
-            model = RetinaNetDinov3Hub(**model_args)
+            model = RetinaNetDinov3Hub(**{**model_args, **hf_args})
         else:
             model = RetinaNetDinov3Hub.from_pretrained(
                 pretrained, revision=revision, **model_args, **hf_args
