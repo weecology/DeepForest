@@ -25,6 +25,7 @@ def train(
     strategy: str | None = None,
     experiment_name: str | None = None,
     tags: list[str] | None = None,
+    export_hf: bool = False,
 ) -> bool:
     """Train a DeepForest model with configurable logging and experiment
     tracking.
@@ -182,12 +183,61 @@ def train(
     if checkpoint and distributed.is_global_zero(m.trainer):
         for logger in m.trainer.loggers:
             if hasattr(logger.experiment, "log_model"):
-                for checkpoint in glob.glob(
+                for ckpt_file in glob.glob(
                     os.path.join((checkpoint_callback.dirpath), "*.ckpt")
                 ):
-                    m.print(f"Uploading checkpoint {checkpoint}")
+                    m.print(f"Uploading checkpoint {ckpt_file}")
                     logger.experiment.log_model(
-                        name=os.path.basename(checkpoint), file_or_folder=str(checkpoint)
+                        name=os.path.basename(ckpt_file), file_or_folder=str(ckpt_file)
                     )
 
+    if (
+        export_hf
+        and checkpoint
+        and train_success
+        and distributed.is_global_zero(m.trainer)
+    ):
+        log_dir = Path(csv_logger.log_dir)
+        exports = {
+            "hf_model": checkpoint_callback.best_model_path,
+            "hf_model_last": checkpoint_callback.last_model_path,
+        }
+        for name, ckpt_path in exports.items():
+            if ckpt_path:
+                export_hf_model(m, ckpt_path, log_dir / name)
+                m.print(f"Exported HF model from {ckpt_path} to {log_dir / name}")
+
     return train_success
+
+
+def export_hf_model(m: deepforest, ckpt_path: str | Path, output_dir: str | Path) -> None:
+    """Load model weights from a Lightning checkpoint and save them as a
+    Hugging Face model.
+
+    Args:
+        m: DeepForest module with the same architecture as the checkpoint.
+            Its model weights are replaced by the checkpoint weights.
+        ckpt_path: Path to the Lightning checkpoint (.ckpt).
+        output_dir: Folder to write the Hugging Face model to.
+    """
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    state = {
+        k.removeprefix("model."): v
+        for k, v in ckpt["state_dict"].items()
+        if k.startswith("model.")
+    }
+    m.model.load_state_dict(state)
+    m.model.save_pretrained(str(output_dir))
+
+
+def export_checkpoint(ckpt_path: str | Path, output_dir: str | Path) -> None:
+    """Export a Lightning checkpoint written by `deepforest train` as a Hugging
+    Face model, using the config stored in the checkpoint.
+
+    Args:
+        ckpt_path: Path to the Lightning checkpoint (.ckpt).
+        output_dir: Folder to write the Hugging Face model to.
+    """
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    m = deepforest(config=ckpt["hyper_parameters"]["config"])
+    export_hf_model(m, ckpt_path, output_dir)
