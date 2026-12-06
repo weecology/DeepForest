@@ -30,11 +30,12 @@ assert m.model.num_classes == 2
 # If you'd prefer to start with generic pretrained weights (typically from MS-COCO):
 m = main.deepforest(config_args={"model": {"name": None},
                                  "num_classes":2,
-                                 "label_dict": {"Tree":0, "Dead":1}})
+                                 "label_dict": {"Alive":0, "Dead":1}})
 assert m.model.num_classes == 2
 
 m.config["train"]["csv_file"] = get_data("testfile_multi.csv")
 m.config["train"]["root_dir"] = os.path.dirname(get_data("testfile_multi.csv"))
+# Run a single batch to check that training works (see the note below)
 m.config["train"]["fast_dev_run"] = True
 m.config["batch_size"] = 2
 
@@ -44,6 +45,12 @@ m.config["validation"]["val_accuracy_interval"] = 1
 
 m.create_trainer()
 m.trainer.fit(m)
+```
+
+```{note}
+This example shows that multi-class training works, but it doesn't include enough images or training time to learn anything and therefore the resulting model will not successfully make predictions.
+
+To actually train a model don't use `fast_dev_run`, use lots of annotated images, and train the model for a sufficient number of epochs.
 ```
 
 * For more on loading with state_dict: [Pytorch Docs](https://pytorch.org/tutorials/beginner/saving_loading_models.html#save-load-state-dict-recommended)
