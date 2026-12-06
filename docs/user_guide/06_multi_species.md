@@ -48,14 +48,9 @@ m.trainer.fit(m)
 ```
 
 ```{note}
-This example only checks that multi-class training runs, so don't expect the trained model to predict anything:
+This example shows that multi-class training works, but it doesn't include enough images or training time to learn anything and therefore the resulting model will not successfully make predictions.
 
-- `fast_dev_run = True` runs a single batch of training and validation and ignores `epochs`.
-- `testfile_multi.csv` contains only one image (`SOAP_061.png`, with 28 dead and 9 alive trees).
-
-`predict_image` returns `None` when there are no predictions, so calling `m.predict_image(path=get_data("SOAP_061.png"))` after this example returns `None`.
-
-To train a model that makes predictions, remove the `fast_dev_run` line, set `m.config["train"]["epochs"]` before calling `m.create_trainer()`, and use many more annotated images. As a rough guide, when an earlier version of this example (which reused the tree model's backbone and box regression weights) was trained on this one image, the model still predicted nothing after 200 epochs. By around 500 epochs it was making predictions, but only of dead trees.
+To actually train a model don't use `fast_dev_run`, use lots of annotated images, and train the model for a sufficient number of epochs.
 ```
 
 * For more on loading with state_dict: [Pytorch Docs](https://pytorch.org/tutorials/beginner/saving_loading_models.html#save-load-state-dict-recommended)
