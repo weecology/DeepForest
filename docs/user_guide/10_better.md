@@ -67,13 +67,10 @@ is too much overlap among boxes, decreasing the IoU threshold will remove
 more of the overlapping boxes. To keep more overlapping boxes, increase
 the IoU threshold.
 
-Two IoU thresholds control non-max suppression in DeepForest. The
-`nms_thresh` config value is used inside the default `retinanet` model
-for each image or window, and the `iou_threshold` argument of
-`predict_tile` is used when the predictions from overlapping windows are
-combined. See the non-max suppression section of the
-[prediction guide](16_prediction.md) for where each one is applied and
-how to change it.
+DeepForest uses `nms_thresh` inside each image or window, and
+`predict_tile` applies `iou_threshold` again when merging overlapping
+windows. See the [prediction guide](16_prediction.md) for how to change
+them.
 
 ## Annotate local training data
 
