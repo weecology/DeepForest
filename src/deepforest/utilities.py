@@ -982,6 +982,8 @@ def check_image(image):
 def image_to_geo_coordinates(gdf, root_dir=None, flip_y_axis=False):
     """Convert from image coordinates to geographic coordinates.
 
+    Bounding box coordinates describe pixel edges.
+
     Args:
         gdf: A geodataframe.
         root_dir: Directory of images to lookup image_path column. If None, it will attempt to use gdf.root_dir.
@@ -1032,13 +1034,13 @@ def image_to_geo_coordinates(gdf, root_dir=None, flip_y_axis=False):
             transform=transform,
             rows=coordinates.miny,
             cols=coordinates.minx,
-            offset="center",
+            offset="ul",
         )
         xmax_coords, ymax_coords = rasterio.transform.xy(
             transform=transform,
             rows=coordinates.maxy,
             cols=coordinates.maxx,
-            offset="center",
+            offset="ul",
         )
 
         projected_geometry = shapely.box(
