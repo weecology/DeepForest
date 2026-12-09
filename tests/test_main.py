@@ -291,9 +291,11 @@ def test_validate(m):
         ("automodel", "auto"),
     ],
 )
-def test_train_single(m_without_release, architecture, accelerator):
+def test_train_single(m_without_release, micro_detr, architecture, accelerator):
     m_without_release.config.architecture = architecture
     m_without_release.config.accelerator = accelerator
+    if architecture == "automodel":
+        m_without_release.config.model.name = micro_detr
     m_without_release.create_model()
     m_without_release.config.train.fast_dev_run = False
     m_without_release.create_trainer(limit_train_batches=1)

@@ -11,10 +11,14 @@ from deepforest import get_data, main, utilities
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
 
 @pytest.fixture
-def config(architecture, tmp_path_factory, dinov3_encoder):
-    # Basic from-scratch config for fast tests. Use a small local encoder for
-    # DINOv3 to avoid downloading Meta's gated weights on HF
-    model_name = dinov3_encoder if architecture == "retinanet_dinov3" else None
+def config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
+    # Basic from-scratch config for fast tests. Use small local models for
+    # automodel and DINOv3 to avoid large/gated HF downloads.
+    model_name = {
+        "retinanet": None,
+        "automodel": micro_detr,
+        "retinanet_dinov3": dinov3_encoder,
+    }[architecture]
     config = {
         "architecture": architecture,
         "model": {"name": model_name},
