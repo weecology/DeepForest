@@ -10,8 +10,7 @@ from deepforest import get_data, main, utilities
 
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
 
-@pytest.fixture
-def config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
+def _base_config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
     # Basic from-scratch config for fast tests. Use small local models for
     # automodel and DINOv3 to avoid large/gated HF downloads.
     model_name = {
@@ -19,7 +18,7 @@ def config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
         "automodel": micro_detr,
         "retinanet_dinov3": dinov3_encoder,
     }[architecture]
-    config = {
+    return {
         "architecture": architecture,
         "model": {"name": model_name},
         "num_classes": 1,
@@ -34,10 +33,45 @@ def config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
             "csv_file": get_data("OSBS_029.csv"),
             "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
         },
-        "log_root": str(tmp_path_factory.mktemp("logs"))
+        "log_root": str(tmp_path_factory.mktemp("logs")),
     }
 
-    return config
+
+@pytest.fixture
+def config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
+    return _base_config(architecture, tmp_path_factory, micro_detr, dinov3_encoder)
+
+
+@pytest.fixture(scope="module")
+def trained_checkpoint_factory(tmp_path_factory, micro_detr, dinov3_encoder):
+    """Train one 1-epoch checkpoint per architecture and share it across read-only
+    checkpoint-loading / resume / finetune tests."""
+    cache = {}
+
+    def _get(architecture):
+        if architecture not in cache:
+            cfg = _base_config(
+                architecture, tmp_path_factory, micro_detr, dinov3_encoder
+            )
+            m = main.deepforest(config=cfg)
+            m.trainer.fit(m)
+            assert m.trainer.current_epoch == 1
+            ckpt_path = f"{m.config.log_root}/pretrain.ckpt"
+            hf_path = f"{m.config.log_root}/hf_ckpt"
+            m.save_model(ckpt_path)
+            m.model.save_pretrained(hf_path)
+            cache[architecture] = {
+                "config": cfg,
+                "ckpt_path": ckpt_path,
+                "hf_path": hf_path,
+                "model_config": m.config,
+                "label_dict": dict(m.label_dict),
+                "numeric_to_label_dict": dict(m.numeric_to_label_dict),
+                "score_thresh": m.config.score_thresh,
+            }
+        return cache[architecture]
+
+    return _get
 
 
 def state_dicts_equal(model_a, model_b):
@@ -56,83 +90,52 @@ def state_dicts_equal(model_a, model_b):
     return True
 
 
-
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_train_reload_checkpoint(config):
+def test_train_reload_checkpoint(architecture, trained_checkpoint_factory):
     """Test train and reload checkpoint"""
-
-    m = main.deepforest(config=config)
-
-    # Train and save model
-    m.trainer.fit(m)
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
+    info = trained_checkpoint_factory(architecture)
 
     # Load checkpoint
-    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
+    loaded = main.deepforest.load_from_checkpoint(info["ckpt_path"])
 
-    assert loaded.config.architecture == config["architecture"]
-    os.remove(checkpoint_path)
-
+    assert loaded.config.architecture == architecture
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_train_and_resume(config):
+def test_train_and_resume(architecture, trained_checkpoint_factory, tmp_path):
     """Test resume training from checkpoint with modified config (typically for continuing training)"""
+    info = trained_checkpoint_factory(architecture)
 
-    m = main.deepforest(config=config)
-
-    # Train and save model
-    m.trainer.fit(m)
-    assert m.trainer.current_epoch == 1
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
-
-    # Load checkpoint
+    # Load checkpoint and resume for 1 additional epoch
     loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path, config_args={"train": {"epochs": 3}}
+        info["ckpt_path"],
+        config_args={"train": {"epochs": 2}, "log_root": str(tmp_path)},
     )
-    assert loaded.config.train.epochs == 3
-    assert loaded.trainer.max_epochs == 3
+    assert loaded.config.train.epochs == 2
+    assert loaded.trainer.max_epochs == 2
     loaded.trainer.fit(loaded)
-    assert loaded.trainer.current_epoch == 3
-    os.remove(checkpoint_path)
+    assert loaded.trainer.current_epoch == 2
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_train_fit_ckpt(config):
+def test_train_fit_ckpt(architecture, config, trained_checkpoint_factory):
     """Test resume directly via fit (typically for interrupted training)"""
+    info = trained_checkpoint_factory(architecture)
 
-    m = main.deepforest(config=config)
+    # Resume from 1-epoch checkpoint to epoch 2
+    m_resume = main.deepforest(config=config, config_args={"train": {"epochs": 2}})
 
-    # Train and save model
-    m.trainer.fit(m)
-    assert m.trainer.current_epoch == 1
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
-
-    # Load checkpoint
-    m_resume = main.deepforest(config=config, config_args={"train": {"epochs": 3}})
-
-    m_resume.trainer.fit(m_resume, ckpt_path=checkpoint_path)
-    assert m_resume.trainer.current_epoch == 3
-    os.remove(checkpoint_path)
-
+    m_resume.trainer.fit(m_resume, ckpt_path=info["ckpt_path"])
+    assert m_resume.trainer.current_epoch == 2
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_pretrain_finetune(config):
-    # Pretrain model
-    pretrain = main.deepforest(config=config)
-    pretrain.trainer.fit(pretrain)
-
-    # Save checkpoint
-    pretrain_checkpoint = f"{pretrain.config.log_root}/pretrain.ckpt"
-    pretrain.save_model(pretrain_checkpoint)
+def test_pretrain_finetune(architecture, trained_checkpoint_factory, tmp_path):
+    info = trained_checkpoint_factory(architecture)
 
     # Fine-tune on "new" data (same data for test)
-    log_dir = str(config["log_root"]) + "_finetune"
+    log_dir = str(tmp_path / "finetune")
     finetune = main.deepforest.load_from_checkpoint(
-        pretrain_checkpoint,
+        info["ckpt_path"],
         config_args={
             "train": {
                 "epochs": 1,
@@ -144,33 +147,22 @@ def test_pretrain_finetune(config):
     finetune.save_model(f"{log_dir}/finetune.ckpt")
     assert finetune.config.log_root == log_dir
 
-    os.remove(pretrain_checkpoint)
     os.remove(f"{log_dir}/finetune.ckpt")
 
 
-
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_local_hf_checkpoint(config):
+def test_local_hf_checkpoint(architecture, trained_checkpoint_factory):
     """Test loading model.name from local checkpoint path"""
-
-    # Pretrain model
-    pretrain = main.deepforest(config=config)
-    pretrain.trainer.fit(pretrain)
-
-    # Save HF compatible checkpoints
-    pretrain_checkpoint = f"{pretrain.config.log_root}/pretrain_ckpt"
-    pretrain.model.save_pretrained(pretrain_checkpoint)
+    info = trained_checkpoint_factory(architecture)
 
     # Load via model.name
-    config_load = pretrain.config.copy()
-    config_load.model.name = pretrain_checkpoint
+    config_load = info["model_config"].copy()
+    config_load.model.name = info["hf_path"]
 
     loaded = main.deepforest(config=config_load)
 
-    assert loaded.config.architecture == config["architecture"]
-    assert loaded.config.model.name == pretrain_checkpoint
-
-    shutil.rmtree(pretrain_checkpoint)
+    assert loaded.config.architecture == architecture
+    assert loaded.config.model.name == info["hf_path"]
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_checkpoint_label_dict(config, tmp_path, architecture):
@@ -216,6 +208,7 @@ def test_save_and_reload_checkpoint(config):
     img_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
 
     # Train model
+    config["train"]["fast_dev_run"] = True
     config["model"]["name"] = "weecology/deepforest-tree"
     m = main.deepforest(config=config)
     m.create_trainer()
@@ -252,20 +245,15 @@ def test_save_and_reload_checkpoint(config):
     os.remove(checkpoint_path)
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_load_from_checkpoint_with_overrides(config):
+def test_load_from_checkpoint_with_overrides(architecture, trained_checkpoint_factory):
     """Test that config_args can override saved config when loading from checkpoint"""
-    # Train and save model
-    m = main.deepforest(config=config)
-    m.trainer.fit(m)
-
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
+    info = trained_checkpoint_factory(architecture)
 
     # Load with config_args overrides
     new_batch_size = 4
     new_epochs = 15
     loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path,
+        info["ckpt_path"],
         weights_only=True,
         config_args={"batch_size": new_batch_size,
                      "score_thresh": 0.9,
@@ -275,50 +263,43 @@ def test_load_from_checkpoint_with_overrides(config):
     # Verify the overrides were applied
     assert loaded.config.batch_size == new_batch_size
     assert loaded.config.train.epochs == new_epochs
-    assert loaded.config.score_thresh != m.config.score_thresh
+    assert loaded.config.score_thresh != info["score_thresh"]
     assert loaded.config.score_thresh == 0.9
     # Verify other config values from checkpoint are preserved
-    assert loaded.config.architecture == config["architecture"]
+    assert loaded.config.architecture == architecture
 
-    os.remove(checkpoint_path)
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_load_from_checkpoint_with_config_dict(config):
+def test_load_from_checkpoint_with_config_dict(architecture, trained_checkpoint_factory):
     """Test that a full config dict can be passed directly when loading from checkpoint"""
-    # Train and save model
-    m = main.deepforest(config=config)
-    m.trainer.fit(m)
-
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
+    info = trained_checkpoint_factory(architecture)
+    cfg = info["config"]
 
     # Create a modified config with different training parameters
     modified_config = utilities.load_config(
         overrides={
-            "architecture": config["architecture"],
+            "architecture": cfg["architecture"],
             "batch_size": 8,
             "train": {"epochs": 20},
-            "model": {"name": config["model"]["name"]},
-            "label_dict": config["label_dict"],
-            "num_classes": config["num_classes"],
+            "model": {"name": cfg["model"]["name"]},
+            "label_dict": cfg["label_dict"],
+            "num_classes": cfg["num_classes"],
         }
     )
 
     # Load with full config dict (as done in CLI)
     loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path, weights_only=True, config=modified_config
+        info["ckpt_path"], weights_only=True, config=modified_config
     )
 
     # Verify the config overrides were applied
     assert loaded.config.batch_size == 8
     assert loaded.config.train.epochs == 20
     # Verify architecture is preserved
-    assert loaded.config.architecture == config["architecture"]
+    assert loaded.config.architecture == architecture
     # Verify label_dict is preserved
-    assert loaded.label_dict == m.label_dict
-    assert loaded.numeric_to_label_dict == m.numeric_to_label_dict
-
-    os.remove(checkpoint_path)
+    assert loaded.label_dict == info["label_dict"]
+    assert loaded.numeric_to_label_dict == info["numeric_to_label_dict"]
 
 # This test requires "good' weights for tree detection
 @pytest.mark.parametrize("architecture", ["retinanet"])
