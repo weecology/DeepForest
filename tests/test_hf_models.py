@@ -1,7 +1,7 @@
 import pytest
+
 from deepforest import main
 from deepforest.model import CropModel
-
 
 BOX_MODELS = [
     ("weecology/deepforest-bird", "retinanet"),
@@ -24,15 +24,16 @@ POINT_MODELS = [
     "weecology/deepforest-tree-point",
 ]
 
+
 @pytest.mark.parametrize("repo_id", CROP_MODELS)
 def test_load_crop_models(repo_id):
-    """Load all public models in the weecology org from the HF Hub.
-    """
+    """Load all public models in the weecology org from the HF Hub."""
     model = CropModel.load_model(repo_id=repo_id)
     assert model is not None
     # light sanity: has label_dict and num_classes after load
     assert getattr(model, "label_dict", None) is not None
     assert getattr(model, "num_classes", None) is not None
+
 
 @pytest.mark.parametrize("repo_id,architecture", BOX_MODELS)
 def test_load_box_models(repo_id, architecture):
@@ -43,10 +44,11 @@ def test_load_box_models(repo_id, architecture):
     # detection models should have label_dict on the underlying model
     assert getattr(df.model, "label_dict", None) is not None
 
+
 @pytest.mark.parametrize("repo_id", POINT_MODELS)
 def test_load_point_models(repo_id):
-        df = main.deepforest(config="point")
-        df.load_model(model_name=repo_id)
-        assert df.model is not None
-        # detection models should have label_dict on the underlying model
-        assert getattr(df.model, "label_dict", None) is not None
+    df = main.deepforest(config="point")
+    df.load_model(model_name=repo_id)
+    assert df.model is not None
+    # detection models should have label_dict on the underlying model
+    assert getattr(df.model, "label_dict", None) is not None

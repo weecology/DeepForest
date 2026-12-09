@@ -9,9 +9,7 @@ import rasterio
 from PIL import Image
 from shapely import geometry
 
-from deepforest import get_data
-from deepforest import preprocess
-from deepforest import utilities
+from deepforest import get_data, preprocess, utilities
 
 
 @pytest.fixture()
@@ -48,8 +46,7 @@ def image(config):
 
 
 def test_compute_windows(config, image):
-    windows = preprocess.compute_windows(image, config.patch_size,
-                                         config.patch_overlap)
+    windows = preprocess.compute_windows(image, config.patch_size, config.patch_overlap)
     assert len(windows) == 4
 
 
@@ -58,8 +55,9 @@ def test_select_annotations(config, image):
     csv_file = get_data("OSBS_029.csv")
     image_annotations = utilities.read_file(csv_file)
 
-    selected_annotations = preprocess.select_annotations(image_annotations,
-                                                         window=windows[0])
+    selected_annotations = preprocess.select_annotations(
+        image_annotations, window=windows[0]
+    )
 
     # The largest box cannot be off the edge of the window
     assert selected_annotations.geometry.bounds.minx.min() >= 0
@@ -73,7 +71,8 @@ def test_split_raster(config, tmp_path, input_type, geodataframe):
     """Split raster into crops with overlaps to maintain all annotations"""
     raster = get_data("2019_YELL_2_528000_4978000_image_crop2.png")
     annotations = utilities.read_pascal_voc(
-        get_data("2019_YELL_2_528000_4978000_image_crop2.xml"))
+        get_data("2019_YELL_2_528000_4978000_image_crop2.xml")
+    )
     annotations.to_csv(tmp_path / "example.csv", index=False)
 
     if input_type == "path":
@@ -81,25 +80,30 @@ def test_split_raster(config, tmp_path, input_type, geodataframe):
     else:
         annotations_file = geodataframe
 
-    output_annotations = preprocess.split_raster(path_to_raster=get_data("OSBS_029.tif"),
-                                                 annotations_file=annotations_file,
-                                                 save_dir=tmp_path,
-                                                 patch_size=300,
-                                                 patch_overlap=0)
+    output_annotations = preprocess.split_raster(
+        path_to_raster=get_data("OSBS_029.tif"),
+        annotations_file=annotations_file,
+        save_dir=tmp_path,
+        patch_size=300,
+        patch_overlap=0,
+    )
 
     # Returns a 7 column pandas array
     assert output_annotations.shape[1] == 7
     assert not output_annotations.empty
 
+
 def test_split_raster_from_pd_dataframe(tmp_path):
     """Split raster into crops with overlaps to maintain all annotations"""
     annotations_file = pd.read_csv(get_data("OSBS_029.csv"))
-    output_annotations = preprocess.split_raster(path_to_raster=get_data("OSBS_029.tif"),
-                                                 annotations_file=annotations_file,
-                                                 save_dir=tmp_path,
-                                                 root_dir=os.path.dirname(get_data("OSBS_029.tif")),
-                                                 patch_size=300,
-                                                 patch_overlap=0)
+    output_annotations = preprocess.split_raster(
+        path_to_raster=get_data("OSBS_029.tif"),
+        annotations_file=annotations_file,
+        save_dir=tmp_path,
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+        patch_size=300,
+        patch_overlap=0,
+    )
 
     # Returns a 7 column pandas array
     assert output_annotations.shape[1] == 7
@@ -121,15 +125,18 @@ def test_split_raster_from_pathlib_path(tmp_path):
     assert output_annotations.shape[1] == 7
     assert not output_annotations.empty
 
+
 def test_split_raster_no_annotations(config, tmp_path):
     """Split raster into crops with overlaps to maintain all annotations"""
     raster = get_data("2019_YELL_2_528000_4978000_image_crop2.png")
 
-    output_crops = preprocess.split_raster(path_to_raster=raster,
-                                           annotations_file=None,
-                                           save_dir=tmp_path,
-                                           patch_size=500,
-                                           patch_overlap=0)
+    output_crops = preprocess.split_raster(
+        path_to_raster=raster,
+        annotations_file=None,
+        save_dir=tmp_path,
+        patch_size=500,
+        patch_overlap=0,
+    )
 
     # Returns a list of crops.
     assert len(output_crops) == 25
@@ -142,12 +149,14 @@ def test_split_raster_no_annotations(config, tmp_path):
 def test_split_raster_from_image(config, tmp_path, geodataframe):
     r = rasterio.open(config.path_to_raster).read()
     r = np.rollaxis(r, 0, 3)
-    annotations_file = preprocess.split_raster(numpy_image=r,
-                                               annotations_file=geodataframe,
-                                               save_dir=tmp_path,
-                                               patch_size=config.patch_size,
-                                               patch_overlap=config.patch_overlap,
-                                               image_name="OSBS_029.tif")
+    annotations_file = preprocess.split_raster(
+        numpy_image=r,
+        annotations_file=geodataframe,
+        save_dir=tmp_path,
+        patch_size=config.patch_size,
+        patch_overlap=config.patch_overlap,
+        image_name="OSBS_029.tif",
+    )
 
     assert not annotations_file.empty
 
@@ -155,14 +164,16 @@ def test_split_raster_from_image(config, tmp_path, geodataframe):
 @pytest.mark.parametrize("allow_empty", [True, False])
 def test_split_raster_empty(tmp_path, config, allow_empty):
     # Blank annotations file
-    blank_annotations = pd.DataFrame({
-        "image_path": "OSBS_029.tif",
-        "xmin": [0],
-        "ymin": [0],
-        "xmax": [0],
-        "ymax": [0],
-        "label": ["Tree"]
-    })
+    blank_annotations = pd.DataFrame(
+        {
+            "image_path": "OSBS_029.tif",
+            "xmin": [0],
+            "ymin": [0],
+            "xmax": [0],
+            "ymax": [0],
+            "label": ["Tree"],
+        }
+    )
     blank_annotations.to_csv(tmp_path / "blank_annotations.csv", index=False)
 
     # Ignore blanks
@@ -174,7 +185,8 @@ def test_split_raster_empty(tmp_path, config, allow_empty):
                 save_dir=tmp_path,
                 patch_size=config.patch_size,
                 patch_overlap=config.patch_overlap,
-                allow_empty=allow_empty)
+                allow_empty=allow_empty,
+            )
     else:
         annotations_file = preprocess.split_raster(
             path_to_raster=config.path_to_raster,
@@ -182,7 +194,8 @@ def test_split_raster_empty(tmp_path, config, allow_empty):
             save_dir=tmp_path,
             patch_size=config.patch_size,
             patch_overlap=config.patch_overlap,
-            allow_empty=allow_empty)
+            allow_empty=allow_empty,
+        )
         assert annotations_file.shape[0] == 4
         assert annotations_file["xmin"].sum() == 0
         assert annotations_file["ymin"].sum() == 0
@@ -198,7 +211,8 @@ def test_split_size_error(config, tmp_path, geodataframe):
             annotations_file=geodataframe,
             save_dir=tmp_path,
             patch_size=2000,
-            patch_overlap=config.patch_overlap)
+            patch_overlap=config.patch_overlap,
+        )
 
 
 @pytest.mark.parametrize("orders", [(4, 400, 400), (400, 400, 4)])
@@ -213,30 +227,36 @@ def test_split_raster_4_band_warns(config, tmp_path, orders, geodataframe):
     numpy_image = np.zeros(orders, dtype=np.uint8)
 
     with pytest.warns(UserWarning):
-        preprocess.split_raster(numpy_image=numpy_image,
-                                annotations_file=geodataframe,
-                                save_dir=tmp_path,
-                                patch_size=config.patch_size,
-                                patch_overlap=config.patch_overlap,
-                                image_name="OSBS_029.tif")
+        preprocess.split_raster(
+            numpy_image=numpy_image,
+            annotations_file=geodataframe,
+            save_dir=tmp_path,
+            patch_size=config.patch_size,
+            patch_overlap=config.patch_overlap,
+            image_name="OSBS_029.tif",
+        )
 
 
 # Test split_raster with point annotations file
 def test_split_raster_with_point_annotations(tmp_path, config):
     # Create a temporary point annotations file
-    annotations = pd.DataFrame({
-        "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
-        "x": [100, 200],
-        "y": [100, 200],
-        "label": ["Tree", "Tree"]
-    })
+    annotations = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
+            "x": [100, 200],
+            "y": [100, 200],
+            "label": ["Tree", "Tree"],
+        }
+    )
     annotations_file = str(tmp_path / "point_annotations.csv")
     annotations.to_csv(annotations_file, index=False)
 
     # Call split_raster function
-    preprocess.split_raster(annotations_file=annotations_file,
-                            path_to_raster=config.path_to_raster,
-                            save_dir=tmp_path)
+    preprocess.split_raster(
+        annotations_file=annotations_file,
+        path_to_raster=config.path_to_raster,
+        save_dir=tmp_path,
+    )
 
     # Assert that the output annotations file is created
     assert (tmp_path / "OSBS_029_0.png").exists()
@@ -245,21 +265,25 @@ def test_split_raster_with_point_annotations(tmp_path, config):
 # Test split_raster with box annotations file
 def test_split_raster_with_box_annotations(tmp_path, config):
     # Create a temporary box annotations file
-    annotations = pd.DataFrame({
-        "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
-        "xmin": [100, 200],
-        "ymin": [100, 200],
-        "xmax": [200, 300],
-        "ymax": [200, 300],
-        "label": ["Tree", "Tree"]
-    })
+    annotations = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
+            "xmin": [100, 200],
+            "ymin": [100, 200],
+            "xmax": [200, 300],
+            "ymax": [200, 300],
+            "label": ["Tree", "Tree"],
+        }
+    )
     annotations_file = str(tmp_path / "box_annotations.csv")
     annotations.to_csv(annotations_file, index=False)
 
     # Call split_raster function
-    preprocess.split_raster(annotations_file=annotations_file,
-                            path_to_raster=config.path_to_raster,
-                            save_dir=tmp_path)
+    preprocess.split_raster(
+        annotations_file=annotations_file,
+        path_to_raster=config.path_to_raster,
+        save_dir=tmp_path,
+    )
 
     # Assert that the output annotations file is created
     assert (tmp_path / "OSBS_029_0.png").exists()
@@ -270,20 +294,24 @@ def test_split_raster_with_polygon_annotations(tmp_path, config):
     # Create a temporary polygon annotations file with a polygon in WKT format
     sample_geometry = [
         geometry.Polygon([(0, 0), (0, 2), (1, 1), (1, 0), (0, 0)]),
-        geometry.Polygon([(2, 2), (2, 4), (3, 3), (3, 2), (2, 2)])
+        geometry.Polygon([(2, 2), (2, 4), (3, 3), (3, 2), (2, 2)]),
     ]
-    annotations = pd.DataFrame({
-        "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
-        "polygon": [sample_geometry[0].wkt, sample_geometry[1].wkt],
-        "label": ["Tree", "Tree"]
-    })
+    annotations = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
+            "polygon": [sample_geometry[0].wkt, sample_geometry[1].wkt],
+            "label": ["Tree", "Tree"],
+        }
+    )
     annotations_file = str(tmp_path / "polygon_annotations.csv")
     annotations.to_csv(annotations_file, index=False)
 
     # Call split_raster function
-    split_annotations = preprocess.split_raster(annotations_file=annotations_file,
-                                                path_to_raster=config.path_to_raster,
-                                                save_dir=tmp_path)
+    split_annotations = preprocess.split_raster(
+        annotations_file=annotations_file,
+        path_to_raster=config.path_to_raster,
+        save_dir=tmp_path,
+    )
 
     assert not split_annotations.empty
 
@@ -337,11 +365,13 @@ def test_split_raster_from_csv(tmp_path):
     path_to_raster = get_data("2018_SJER_3_252000_4107000_image_477.tif")
 
     # Check original data
-    split_annotations = preprocess.split_raster(annotations_file=annotations,
-                                                path_to_raster=path_to_raster,
-                                                save_dir=tmp_path,
-                                                root_dir=os.path.dirname(path_to_raster),
-                                                patch_size=300)
+    split_annotations = preprocess.split_raster(
+        annotations_file=annotations,
+        path_to_raster=path_to_raster,
+        save_dir=tmp_path,
+        root_dir=os.path.dirname(path_to_raster),
+        patch_size=300,
+    )
     assert not split_annotations.empty
 
 
@@ -354,10 +384,12 @@ def test_split_raster_from_shp(tmp_path):
     geo_coords.to_file(annotations_file)
 
     # Call split_raster function
-    split_annotations = preprocess.split_raster(annotations_file=annotations_file,
-                                                path_to_raster=path_to_raster,
-                                                save_dir=tmp_path,
-                                                root_dir=os.path.dirname(path_to_raster),
-                                                patch_size=300)
+    split_annotations = preprocess.split_raster(
+        annotations_file=annotations_file,
+        path_to_raster=path_to_raster,
+        save_dir=tmp_path,
+        root_dir=os.path.dirname(path_to_raster),
+        patch_size=300,
+    )
 
     assert not split_annotations.empty

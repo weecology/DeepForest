@@ -1,15 +1,15 @@
 import os
 
+import numpy as np
 import pandas as pd
 import pytest
-import numpy as np
 import torch
 from torchvision import transforms
 
-from deepforest import get_data
-from deepforest import model
-from deepforest.model import CropModel, create_crop_backbone, _CROP_BACKBONES
+from deepforest import get_data, model
 from deepforest.datasets.cropmodel import bounding_box_transform
+from deepforest.model import _CROP_BACKBONES, CropModel, create_crop_backbone
+
 
 # The model object is architecture agnostic container.
 def test_model_no_args(config):
@@ -237,6 +237,7 @@ def test_crop_model_val_dataset_confusion(tmp_path, crop_model, crop_model_data)
     assert len(labels) == 37
     assert len(predictions) == 37
 
+
 def test_crop_model_default_normalization(crop_model):
     """Test that default normalization uses ImageNet stats."""
     norm = crop_model.normalize()
@@ -249,6 +250,7 @@ def test_crop_model_default_normalization(crop_model):
         t for t in transform.transforms if isinstance(t, transforms.Normalize)
     ]
     assert len(norm_transforms) == 1
+
 
 def test_crop_model_custom_normalization():
     """Test that custom normalization stats are used when configured."""
@@ -271,6 +273,7 @@ def test_crop_model_custom_normalization():
     assert len(norm_transforms) == 1
     assert list(norm_transforms[0].mean) == pytest.approx(custom_mean)
 
+
 def test_crop_model_disabled_normalization():
     """Test that normalization can be disabled with normalize: false."""
     no_norm_model = model.CropModel(config_args={"normalize": False})
@@ -285,18 +288,15 @@ def test_crop_model_disabled_normalization():
     ]
     assert len(norm_transforms) == 0
 
+
 def test_crop_model_normalize_missing_mean_or_std():
     """Test that providing only mean or only std raises ValueError."""
-    mean_only = model.CropModel(
-        config_args={"normalize": {"mean": [0.5, 0.5, 0.5]}}
-    )
+    mean_only = model.CropModel(config_args={"normalize": {"mean": [0.5, 0.5, 0.5]}})
     mean_only.create_model(num_classes=2)
     with pytest.raises(ValueError, match="Both 'mean' and 'std'"):
         mean_only.normalize()
 
-    std_only = model.CropModel(
-        config_args={"normalize": {"std": [0.25, 0.25, 0.25]}}
-    )
+    std_only = model.CropModel(config_args={"normalize": {"std": [0.25, 0.25, 0.25]}})
     std_only.create_model(num_classes=2)
     with pytest.raises(ValueError, match="Both 'mean' and 'std'"):
         std_only.normalize()
@@ -305,6 +305,7 @@ def test_crop_model_normalize_missing_mean_or_std():
     empty_norm.create_model(num_classes=2)
     with pytest.raises(ValueError, match="Both 'mean' and 'std'"):
         empty_norm.normalize()
+
 
 def test_bounding_box_transform_normalize():
     """Test bounding_box_transform respects normalize parameter."""
@@ -316,16 +317,12 @@ def test_bounding_box_transform_normalize():
 
     custom_norm = transforms.Normalize(mean=[0.5, 0.5, 0.5], std=[0.25, 0.25, 0.25])
     custom_t = bounding_box_transform(normalize=custom_norm)
-    norm_custom = [
-        t for t in custom_t.transforms if isinstance(t, transforms.Normalize)
-    ]
+    norm_custom = [t for t in custom_t.transforms if isinstance(t, transforms.Normalize)]
     assert len(norm_custom) == 1
     assert list(norm_custom[0].mean) == pytest.approx([0.5, 0.5, 0.5])
 
     no_norm_t = bounding_box_transform(normalize=False)
-    norm_none = [
-        t for t in no_norm_t.transforms if isinstance(t, transforms.Normalize)
-    ]
+    norm_none = [t for t in no_norm_t.transforms if isinstance(t, transforms.Normalize)]
     assert len(norm_none) == 0
 
 

@@ -1,14 +1,15 @@
-import os
-
 import math
+import os
+import shutil
+
 import pandas as pd
 import pytest
-import shutil
 import torch
 
 from deepforest import get_data, main, utilities
 
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
+
 
 @pytest.fixture
 def config(architecture, tmp_path_factory, dinov3_encoder):
@@ -30,7 +31,7 @@ def config(architecture, tmp_path_factory, dinov3_encoder):
             "csv_file": get_data("OSBS_029.csv"),
             "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
         },
-        "log_root": str(tmp_path_factory.mktemp("logs"))
+        "log_root": str(tmp_path_factory.mktemp("logs")),
     }
 
     return config
@@ -52,7 +53,6 @@ def state_dicts_equal(model_a, model_b):
     return True
 
 
-
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_train_reload_checkpoint(config):
     """Test train and reload checkpoint"""
@@ -69,7 +69,6 @@ def test_train_reload_checkpoint(config):
 
     assert loaded.config.architecture == config["architecture"]
     os.remove(checkpoint_path)
-
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
@@ -94,6 +93,7 @@ def test_train_and_resume(config):
     assert loaded.trainer.current_epoch == 3
     os.remove(checkpoint_path)
 
+
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_train_fit_ckpt(config):
     """Test resume directly via fit (typically for interrupted training)"""
@@ -112,7 +112,6 @@ def test_train_fit_ckpt(config):
     m_resume.trainer.fit(m_resume, ckpt_path=checkpoint_path)
     assert m_resume.trainer.current_epoch == 3
     os.remove(checkpoint_path)
-
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
@@ -144,7 +143,6 @@ def test_pretrain_finetune(config):
     os.remove(f"{log_dir}/finetune.ckpt")
 
 
-
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_local_hf_checkpoint(config):
     """Test loading model.name from local checkpoint path"""
@@ -167,6 +165,7 @@ def test_local_hf_checkpoint(config):
     assert loaded.config.model.name == pretrain_checkpoint
 
     shutil.rmtree(pretrain_checkpoint)
+
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_checkpoint_label_dict(config, tmp_path, architecture):
@@ -197,13 +196,16 @@ def test_checkpoint_label_dict(config, tmp_path, architecture):
     del loaded
 
     loaded_hf = main.deepforest(
-        config={"model": {"name": os.path.join(tmp_path, "hf_weights")},
-                "architecture": architecture}
+        config={
+            "model": {"name": os.path.join(tmp_path, "hf_weights")},
+            "architecture": architecture,
+        }
     )
     assert loaded_hf.label_dict == {"Object": 0}
 
     os.remove(checkpoint_path)
     shutil.rmtree(os.path.join(tmp_path, "hf_weights"))
+
 
 # This test requires "good' weights for tree detection
 @pytest.mark.parametrize("architecture", ["retinanet"])
@@ -247,6 +249,7 @@ def test_save_and_reload_checkpoint(config):
 
     os.remove(checkpoint_path)
 
+
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_load_from_checkpoint_with_overrides(config):
     """Test that config_args can override saved config when loading from checkpoint"""
@@ -263,9 +266,11 @@ def test_load_from_checkpoint_with_overrides(config):
     loaded = main.deepforest.load_from_checkpoint(
         checkpoint_path,
         weights_only=True,
-        config_args={"batch_size": new_batch_size,
-                     "score_thresh": 0.9,
-                     "train": {"epochs": new_epochs}},
+        config_args={
+            "batch_size": new_batch_size,
+            "score_thresh": 0.9,
+            "train": {"epochs": new_epochs},
+        },
     )
 
     # Verify the overrides were applied
@@ -277,6 +282,7 @@ def test_load_from_checkpoint_with_overrides(config):
     assert loaded.config.architecture == config["architecture"]
 
     os.remove(checkpoint_path)
+
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_load_from_checkpoint_with_config_dict(config):
@@ -316,6 +322,7 @@ def test_load_from_checkpoint_with_config_dict(config):
 
     os.remove(checkpoint_path)
 
+
 # This test requires "good' weights for tree detection
 @pytest.mark.parametrize("architecture", ["retinanet"])
 def test_save_and_reload_weights(config, tmp_path):
@@ -345,7 +352,6 @@ def test_save_and_reload_weights(config, tmp_path):
     pd.testing.assert_frame_equal(pred_after_train, pred_after_reload)
 
     os.remove(weights_path)
-
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
@@ -378,6 +384,8 @@ def test_reload_multi_class(config, tmp_path):
     loaded.create_trainer()
     after = loaded.trainer.validate(loaded)
 
-    assert math.isclose(after[0]["val_loss"], before[0]["val_loss"], rel_tol=5e-2, abs_tol=5e-2)
+    assert math.isclose(
+        after[0]["val_loss"], before[0]["val_loss"], rel_tol=5e-2, abs_tol=5e-2
+    )
 
     os.remove(checkpoint_path)

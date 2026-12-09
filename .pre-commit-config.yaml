@@ -34,6 +34,7 @@ repos:
         files: |
           (?x)^(
             src/deepforest.*\.py|
+            tests/.*\.py|
             fetch_google_scholar\.py|
             docs/user_guide/examples/.*\.ipynb
           )$

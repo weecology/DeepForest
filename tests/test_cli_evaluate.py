@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 from deepforest import get_data
-from deepforest.utilities import load_config
 from deepforest.scripts.evaluate import evaluate
+from deepforest.utilities import load_config
 
 SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 
