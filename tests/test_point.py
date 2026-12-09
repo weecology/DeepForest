@@ -5,27 +5,33 @@ import pytest
 import torch
 
 from deepforest import evaluate, get_data
-from deepforest.main import deepforest
 from deepforest.models.treeformer import TreeFormerModel
 
+
 @pytest.fixture()
-def point_model(tmp_path_factory):
+def point_model(m_point, tmp_path):
     csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
     root_dir = os.path.dirname(csv_file)
-    m = deepforest(config="point", config_args={"train":
-                                                   {"csv_file": csv_file,
-                                                    "root_dir": root_dir,
-                                                    "fast_dev_run": False},
-                                                   "validation":
-                                                   {"csv_file": csv_file,
-                                                    "root_dir": root_dir},
-                                                   "log_root": str(tmp_path_factory.mktemp("logs"))})
-    return m
+    m_point.config.train.csv_file = csv_file
+    m_point.config.train.root_dir = root_dir
+    m_point.config.train.fast_dev_run = False
+    m_point.config.train.epochs = 1
+    m_point.config.validation.csv_file = csv_file
+    m_point.config.validation.root_dir = root_dir
+    m_point.config.log_root = str(tmp_path)
+    m_point.create_trainer()
+    return m_point
 
 
-def test_point_prediction(point_model):
+@pytest.fixture(scope="module")
+def sample_point_prediction(_session_m_point):
+    model_obj, _ = _session_m_point
     path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    prediction = point_model.predict_image(path=path)
+    return model_obj.predict_image(path=path)
+
+
+def test_point_prediction(sample_point_prediction):
+    prediction = sample_point_prediction
 
     assert isinstance(prediction, pd.DataFrame)
     assert not prediction.empty
@@ -34,10 +40,9 @@ def test_point_prediction(point_model):
     assert (prediction["label"] == "Tree").all()
 
 
-def test_point_evaluation(point_model):
+def test_point_evaluation(sample_point_prediction):
     """Predict the sample image and check precision/recall against bundled ground truth."""
-    path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    prediction = point_model.predict_image(path=path)
+    prediction = sample_point_prediction
     assert prediction is not None, "Model returned no predictions for the sample image"
 
     ground_df = pd.read_csv(

@@ -1,5 +1,4 @@
 # test callbacks
-import glob
 import os
 from unittest.mock import MagicMock, Mock
 
@@ -7,9 +6,9 @@ import pytest
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers.logger import DummyLogger
 
-from deepforest import get_data
-from deepforest import callbacks, main
+from deepforest import callbacks, get_data, main
 from deepforest.datasets.training import BoxDataset
+
 
 class MockCometLogger(DummyLogger):
     def __init__(self, *args, **kwargs):
@@ -33,23 +32,28 @@ class MockTBLogger(MockCometLogger):
         self._experiment = probe
 
 @pytest.fixture(scope="module")
-def m(download_release, tmp_path_factory):
-    m = main.deepforest()
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers = 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
-
-    return m
+def m(tmp_path_factory):
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    model_obj = main.deepforest(
+        config_args={
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+                "epochs": 2,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        }
+    )
+    return model_obj
 
 
 def test_log_images_dummy_comet(m, tmp_path):
@@ -194,7 +198,6 @@ def test_create_checkpoint(m, tmp_path):
         mode="max",
         every_n_epochs=1,
     )
-    m.load_model("weecology/deepforest-tree")
     m.create_trainer(callbacks=[checkpoint_callback], fast_dev_run=False)
     m.trainer.fit(m)
 

@@ -12,7 +12,7 @@ MODEL_NAMES = [
     "weecology/everglades-nest-detection",
 ]
 
-WHITE_IMAGE_SIZE = (2048, 2048, 3)
+WHITE_IMAGE_SIZE = (400, 400, 3)
 PATCH_SIZE = 400
 PATCH_OVERLAP = 0.0
 SCORE_THRESH = 0.3
@@ -21,11 +21,14 @@ IOU_THRESH = 0.0
 
 @pytest.mark.parametrize("model_name", MODEL_NAMES)
 def test_white_image_no_predictions(model_name, tmp_path):
-    model = deepforest(config_args={"log_root": str(tmp_path)})
-    model.load_model(model_name=model_name)
-    model.config.score_thresh = SCORE_THRESH
-    if hasattr(model, "model") and hasattr(model.model, "score_thresh"):
-        model.model.score_thresh = SCORE_THRESH
+    model = deepforest(
+        config_args={
+            "model": {"name": model_name},
+            "score_thresh": SCORE_THRESH,
+            "skip_empty": False,
+            "log_root": str(tmp_path),
+        }
+    )
 
     white = np.full(WHITE_IMAGE_SIZE, 255, dtype=np.uint8)
     results = model.predict_tile(

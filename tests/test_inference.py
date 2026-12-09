@@ -6,7 +6,6 @@ from deepforest.main import deepforest
 
 def run_inference(config):
     model = deepforest(config=config)
-    model.load_model()
     results = model.predict_image(path=get_data("OSBS_029.png"))
     assert len(results) > 0
 
@@ -31,12 +30,13 @@ def test_model_inference(overrides):
     run_inference(config)
 
 
-def test_score_threshold():
-    config = utilities.load_config(overrides={"score_thresh": 0})
-    results_zero_conf = run_inference(config)
+def test_score_threshold(m):
+    img_path = get_data("OSBS_029.png")
+    m.model.score_thresh = 0
+    results_zero_conf = m.predict_image(path=img_path)
 
-    config = utilities.load_config(overrides={"score_thresh": 0.75})
-    results_high_conf = run_inference(config)
+    m.model.score_thresh = 0.75
+    results_high_conf = m.predict_image(path=img_path)
 
     assert len(results_zero_conf) > 0
 
@@ -46,12 +46,13 @@ def test_score_threshold():
         assert len(results_high_conf) < len(results_zero_conf)
 
 
-def test_nms_threshold():
-    config = utilities.load_config(overrides={"nms_thresh": 0})
-    results_zero_nms_thresh = run_inference(config)
+def test_nms_threshold(m):
+    img_path = get_data("OSBS_029.png")
+    m.model.nms_thresh = 0
+    results_zero_nms_thresh = m.predict_image(path=img_path)
 
-    config = utilities.load_config(overrides={"nms_thresh": 0.75})
-    results_high_nms_thresh = run_inference(config)
+    m.model.nms_thresh = 0.75
+    results_high_nms_thresh = m.predict_image(path=img_path)
 
     assert len(results_high_nms_thresh) > 0, "Model failed to produce any results with high NMS threshold"
     assert len(results_zero_nms_thresh) > 0, "Model should produce at least one result"
