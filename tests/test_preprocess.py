@@ -23,10 +23,6 @@ def config():
     config.rgb_dir = "data"
     config.path_to_raster = get_data("OSBS_029.tif")
 
-    # Create a clean config test data
-    annotations = utilities.read_pascal_voc(xml_path=config.annotations_xml)
-    annotations.to_csv("tests/data/OSBS_029.csv", index=False)
-
     return config
 
 
