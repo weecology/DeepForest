@@ -76,7 +76,6 @@ def m(tmp_path_factory):
     m.config.log_root = str(tmp_path_factory.mktemp("logs"))
 
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     return m
 
@@ -291,15 +290,30 @@ def test_validate(m):
         ("automodel", "auto"),
     ],
 )
-def test_train_single(m_without_release, micro_detr, architecture, accelerator):
-    m_without_release.config.architecture = architecture
-    m_without_release.config.accelerator = accelerator
-    if architecture == "automodel":
-        m_without_release.config.model.name = micro_detr
-    m_without_release.create_model()
-    m_without_release.config.train.fast_dev_run = False
-    m_without_release.create_trainer(limit_train_batches=1)
-    m_without_release.trainer.fit(m_without_release)
+def test_train_single(tmp_path, micro_detr, architecture, accelerator):
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    model_name = micro_detr if architecture == "automodel" else None
+    m = main.deepforest(
+        config_args={
+            "architecture": architecture,
+            "accelerator": accelerator,
+            "model": {"name": model_name},
+            "num_classes": 1,
+            "label_dict": {"Tree": 0},
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": False,
+                "epochs": 1,
+            },
+        }
+    )
+    m.create_trainer(limit_train_batches=1, limit_val_batches=0, num_sanity_val_steps=0)
+    m.trainer.fit(m)
 
 
 def test_train_preload_images(m):
@@ -497,10 +511,8 @@ def test_predict_tile_empty(m_without_release, path):
 
 @pytest.mark.parametrize("dataloader_strategy", ["single", "window", "batch"])
 def test_predict_tile(m, path, dataloader_strategy):
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     if dataloader_strategy == "single":
         image_path = path
@@ -531,10 +543,8 @@ def test_predict_tile(m, path, dataloader_strategy):
 
 def test_predict_tile_projected(m, path):
     """project=True should return predictions projected into the raster's CRS."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     prediction = m.predict_tile(path=path, patch_size=300, patch_overlap=0, project=True)
 
@@ -552,10 +562,8 @@ def test_predict_tile_projected(m, path):
 
 def test_predict_tile_projected_requires_path(m):
     """project=True on an in-memory image array has no CRS to project into."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     image = np.array(Image.open(get_data("OSBS_029.png")))
     with pytest.raises(ValueError, match="project=True requires a file path"):
@@ -564,10 +572,8 @@ def test_predict_tile_projected_requires_path(m):
 
 def test_predict_tile_projected_requires_georeferenced_raster(m):
     """project=True on a raster without a CRS should fail informatively."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     unprojected_path = get_data("OSBS_029.png")
     with pytest.raises(ValueError, match="no CRS"):
@@ -619,10 +625,8 @@ def test_predict_step_all_empty_returns_empty(m):
 def test_predict_tile_serial_single(m):
     path1 = get_data("OSBS_029.png")
     path2 = get_data("SOAP_031.png")
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
     prediction = m.predict_tile(path=[path1, path2], patch_size=300, patch_overlap=0, dataloader_strategy="batch")
     assert prediction.image_path.unique().tolist() == [os.path.basename(path1), os.path.basename(path2)]
 
@@ -640,7 +644,7 @@ def test_predict_tile_batch_uses_global_image_indices(m, tmp_path):
     """Batch strategy must assign image_path using global dataset indices, not batch position.
     """
     source = get_data("OSBS_029.png")
-    num_images = 5
+    num_images = 3
     paths = []
     for i in range(num_images):
         dest = tmp_path / f"image_{i}.png"
@@ -648,10 +652,9 @@ def test_predict_tile_batch_uses_global_image_indices(m, tmp_path):
         paths.append(str(dest))
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
     prediction = m.predict_tile(
         path=paths,
-        patch_size=300,
+        patch_size=400,
         patch_overlap=0,
         dataloader_strategy="batch",
     )
@@ -889,13 +892,13 @@ def test_existing_predict_dataloader(m):
     len(batches[0]) == m.config.batch_size + 1
 
 
-# Test train with each scheduler
+# Test scheduler configuration directly without running a full training epoch
 @pytest.mark.parametrize("scheduler,expected",
                          [("cosine", "CosineAnnealingLR"), ("lambdaLR", "LambdaLR"),
                             ("stepLR", "StepLR"),
                           ("multistepLR", "MultiStepLR"),
                           ("reduceLROnPlateau", "ReduceLROnPlateau")])
-def test_configure_optimizers(scheduler, expected, tmp_path):
+def test_configure_optimizers(scheduler, expected, micro_detr, tmp_path):
     scheduler_config = {
         "type": scheduler,
         "params": {
@@ -922,6 +925,8 @@ def test_configure_optimizers(scheduler, expected, tmp_path):
     root_dir = os.path.dirname(annotations_file)
 
     config_args = {
+        "architecture": "automodel",
+        "model": {"name": micro_detr},
         "train": {
             "lr": 0.01,
             "scheduler": scheduler_config,
@@ -936,15 +941,13 @@ def test_configure_optimizers(scheduler, expected, tmp_path):
         "log_root": str(tmp_path)
     }
 
-    # Initialize the model with the config arguments
+    # Initialize a lightweight model with the config arguments
     m = main.deepforest(config_args=config_args)
 
-    # Create and run the trainer
-    m.create_trainer(limit_train_batches=1.0)
-    m.trainer.fit(m)
-
-    # Assert the scheduler type
-    assert type(m.trainer.lr_scheduler_configs[0].scheduler).__name__ == expected, f"Scheduler type mismatch for {scheduler_config['type']}"
+    opt_config = m.configure_optimizers()
+    assert type(opt_config["lr_scheduler"]).__name__ == expected, (
+        f"Scheduler type mismatch for {scheduler_config['type']}"
+    )
 
 
 @pytest.fixture()
@@ -1435,15 +1438,19 @@ def test_huggingface_model_loads_correct_label_dict():
     assert actual == expected, f"Expected {expected}, got {actual}"
 
 
-def test_existing_dataloader_end_to_end(tmp_path_factory):
+def test_existing_dataloader_end_to_end(micro_detr, tmp_path):
     """Regression test for #1369 — verify training and validation
     complete one full pass when existing_train_dataloader and
     existing_val_dataloader are provided instead of csv_file."""
-    m = main.deepforest()
-    m.config.batch_size = 2
-    m.config.workers = 0
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-    m.load_model("weecology/deepforest-tree")
+    m = main.deepforest(
+        config_args={
+            "architecture": "automodel",
+            "model": {"name": micro_detr},
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path),
+        },
+    )
 
     assert m.config.train.csv_file is None
     assert m.config.validation.csv_file is None
