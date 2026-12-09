@@ -24,10 +24,9 @@ def point_model(m_point, tmp_path):
 
 
 @pytest.fixture(scope="module")
-def sample_point_prediction(_session_m_point):
-    model_obj, _ = _session_m_point
+def sample_point_prediction(m_point):
     path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    return model_obj.predict_image(path=path)
+    return m_point.predict_image(path=path)
 
 
 def test_point_prediction(sample_point_prediction):

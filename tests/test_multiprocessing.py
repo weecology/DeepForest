@@ -8,12 +8,12 @@ from deepforest.datasets import prediction
 
 
 @pytest.mark.parametrize("num_workers", [2])
-def test_predict_tile_workers(m, num_workers):
+def test_predict_tile_workers(m, monkeypatch, num_workers):
     # Default workers is 0
     original_workers = m.config.workers
     assert original_workers == 0
 
-    m.config.workers = num_workers
+    monkeypatch.setattr(m.config, "workers", num_workers)
     csv_file = get_data("OSBS_029.csv")
     # make a dataset
     ds = prediction.FromCSVFile(csv_file=csv_file,
@@ -29,8 +29,8 @@ def test_predict_tile_workers(m, num_workers):
     prediction.MultiImage,
     prediction.TiledRaster,
 ])
-def test_dataset_tile_workers_config(m, num_workers, dataset_class):
-    m.config.workers = num_workers
+def test_dataset_tile_workers_config(m, monkeypatch, num_workers, dataset_class):
+    monkeypatch.setattr(m.config, "workers", num_workers)
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
 
@@ -51,8 +51,8 @@ def test_dataset_tile_workers_config(m, num_workers, dataset_class):
     assert dataloader.num_workers == num_workers
 
 
-def test_multi_process_dataloader_strategy_single(m):
-    m.config.workers = 2
+def test_multi_process_dataloader_strategy_single(m, monkeypatch):
+    monkeypatch.setattr(m.config, "workers", 2)
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     image_path = os.path.join(root_dir, "OSBS_029.png")
 
@@ -65,8 +65,8 @@ def test_multi_process_dataloader_strategy_single(m):
     assert len(results) > 0
 
 
-def test_multi_process_dataloader_strategy_batch(m):
-    m.config.workers = 2
+def test_multi_process_dataloader_strategy_batch(m, monkeypatch):
+    monkeypatch.setattr(m.config, "workers", 2)
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     image_path = os.path.join(root_dir, "OSBS_029.png")
 
@@ -79,8 +79,8 @@ def test_multi_process_dataloader_strategy_batch(m):
     assert len(results) > 0
 
 
-def test_multi_process_dataloader_strategy_window(m):
-    m.config.workers = 2
+def test_multi_process_dataloader_strategy_window(m, monkeypatch):
+    monkeypatch.setattr(m.config, "workers", 2)
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     image_path = os.path.join(root_dir, "test_tiled.tif")
 
