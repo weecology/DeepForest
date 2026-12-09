@@ -1,16 +1,16 @@
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
 from omegaconf import OmegaConf
 
 from deepforest import get_data
-from deepforest.utilities import load_config
 from deepforest.scripts.train import train
+from deepforest.utilities import load_config
 
 SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 

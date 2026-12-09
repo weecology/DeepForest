@@ -26,7 +26,9 @@ def _build_predict_tile_command(output_path: Path) -> list[str]:
     patch_size = os.environ.get("DEEPFOREST_HPC_TILE_PATCH_SIZE", "1500")
     patch_overlap = os.environ.get("DEEPFOREST_HPC_TILE_PATCH_OVERLAP", "0")
     iou_threshold = os.environ.get("DEEPFOREST_HPC_TILE_IOU_THRESHOLD", "0.15")
-    dataloader_strategy = os.environ.get("DEEPFOREST_HPC_TILE_DATALOADER_STRATEGY", "window")
+    dataloader_strategy = os.environ.get(
+        "DEEPFOREST_HPC_TILE_DATALOADER_STRATEGY", "window"
+    )
 
     return [
         "srun",

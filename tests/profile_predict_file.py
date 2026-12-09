@@ -30,8 +30,9 @@ if __name__ == "__main__":
 
     big_frame = []
     for x in range(100):
-        img = Image.open("{}/{}".format(os.path.dirname(csv_file),
-                                        df.image_path.unique()[0]))
+        img = Image.open(
+            "{}/{}".format(os.path.dirname(csv_file), df.image_path.unique()[0])
+        )
         cv2.imwrite("{}/{}.png".format(tmpdir, x), np.array(img))
         new_df = df.copy()
         new_df.image_path = "{}.png".format(x)
@@ -44,6 +45,6 @@ if __name__ == "__main__":
     profiler.enable()
     run(m, csv_file="{}/annotations.csv".format(tmpdir), root_dir=tmpdir)
     profiler.disable()
-    stats = pstats.Stats(profiler).sort_stats('cumtime')
+    stats = pstats.Stats(profiler).sort_stats("cumtime")
     stats.print_stats()
-    stats.dump_stats('predict_file.prof')
+    stats.dump_stats("predict_file.prof")

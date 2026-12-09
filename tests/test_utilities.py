@@ -20,12 +20,14 @@ def config():
     config = utilities.load_config()
     return config
 
+
 def test_nonexistant_data():
     filename = "does_not_exist.png"
 
     # Check filename exists in error string:
     with pytest.raises(FileNotFoundError, match=filename):
         get_data(filename)
+
 
 def test_read_pascal_voc():
     annotations = utilities.read_pascal_voc(xml_path=get_data("OSBS_029.xml"))
@@ -36,21 +38,31 @@ def test_read_pascal_voc():
 def test_float_warning(config):
     """Users should get a rounding warning when adding annotations with floats"""
     float_annotations = "tests/data/float_annotations.txt"
-    with pytest.warns(UserWarning, match="Annotations file contained non-integer coordinates"):
+    with pytest.warns(
+        UserWarning, match="Annotations file contained non-integer coordinates"
+    ):
         annotations = utilities.read_pascal_voc(float_annotations)
-    assert annotations.xmin.dtype is np.dtype('int64')
+    assert annotations.xmin.dtype is np.dtype("int64")
 
 
 def test_read_file(tmp_path):
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
-    gdf["geometry"] = [geometry.box(left, bottom, right, top) for left, bottom, right, top in
-                       gdf.geometry.buffer(0.5).bounds.values]
+    gdf["geometry"] = [
+        geometry.box(left, bottom, right, top)
+        for left, bottom, right, top in gdf.geometry.buffer(0.5).bounds.values
+    ]
     gdf["image_path"] = os.path.basename(get_data("OSBS_029.tif"))
     gdf.to_file(tmp_path / "annotations.shp")
-    shp = utilities.read_file(input=str(tmp_path / "annotations.shp"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    shp = utilities.read_file(
+        input=str(tmp_path / "annotations.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     assert shp.shape[0] == 2
     assert "image_path" in shp.columns
@@ -70,15 +82,26 @@ def test_read_file_pathlib_path():
 
 
 def test_read_file_multiple_images(tmp_path):
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
-    gdf["geometry"] = [geometry.box(left, bottom, right, top) for left, bottom, right, top in
-                       gdf.geometry.buffer(0.5).bounds.values]
-    gdf["image_path"] = [os.path.basename(get_data("OSBS_029.tif")), os.path.basename(get_data("2018_SJER_3_252000_4107000_image_477.tif"))]
+    gdf["geometry"] = [
+        geometry.box(left, bottom, right, top)
+        for left, bottom, right, top in gdf.geometry.buffer(0.5).bounds.values
+    ]
+    gdf["image_path"] = [
+        os.path.basename(get_data("OSBS_029.tif")),
+        os.path.basename(get_data("2018_SJER_3_252000_4107000_image_477.tif")),
+    ]
     gdf.to_file(tmp_path / "annotations.shp")
-    shp = utilities.read_file(input=str(tmp_path / "annotations.shp"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    shp = utilities.read_file(
+        input=str(tmp_path / "annotations.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     assert shp.shape[0] == 2
     assert "image_path" in shp.columns
@@ -88,14 +111,19 @@ def test_read_file_multiple_images(tmp_path):
 
 def test_read_file_in_memory_geodataframe():
     """Test reading an in-memory GeoDataFrame"""
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
     gdf["image_path"] = os.path.basename(get_data("OSBS_029.tif"))
 
     # Process through read_file
-    result = utilities.read_file(input=gdf, root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    result = utilities.read_file(
+        input=gdf, root_dir=os.path.dirname(get_data("OSBS_029.tif"))
+    )
 
     # Verify coordinate conversion happened
     original_coords = gdf.geometry.iloc[0].coords[0]
@@ -115,77 +143,82 @@ def test_read_file_in_memory_geodataframe():
 def test_read_file_in_memory_dataframe():
     """Test reading an in-memory DataFrame with box coordinates"""
     # Create DataFrame with box columns
-    test_df = pd.DataFrame({
-        'xmin': [0, 10],
-        'ymin': [0, 10],
-        'xmax': [5, 15],
-        'ymax': [5, 15],
-        'label': ['Tree', 'Tree']
-    })
+    test_df = pd.DataFrame(
+        {
+            "xmin": [0, 10],
+            "ymin": [0, 10],
+            "xmax": [5, 15],
+            "ymax": [5, 15],
+            "label": ["Tree", "Tree"],
+        }
+    )
 
     # Process through read_file
-    result = utilities.read_file(input=test_df,
-                                 image_path=get_data("OSBS_029.tif"),
-                                 root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    result = utilities.read_file(
+        input=test_df,
+        image_path=get_data("OSBS_029.tif"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     # Verify output
     assert isinstance(result, gpd.GeoDataFrame)
-    assert 'geometry' in result.columns
-    assert all(result.geometry.geom_type == 'Polygon')
+    assert "geometry" in result.columns
+    assert all(result.geometry.geom_type == "Polygon")
     assert len(result) == 2
     assert "image_path" in result.columns
     assert "label" in result.columns
     assert result.root_dir == os.path.dirname(get_data("OSBS_029.tif"))
 
 
-
 def test_read_file_dataframe_with_geometry_returns_geodataframe():
     """Test that read_file returns GeoDataFrame when DataFrame has geometry column."""
     # Test Case 1: DataFrame with WKT string geometry
-    df_wkt = pd.DataFrame({
-        'image_path': ['OSBS_029.png', 'OSBS_029.png'],
-        'xmin': [0, 20],
-        'ymin': [0, 20],
-        'xmax': [10, 30],
-        'ymax': [10, 30],
-        'label': ['Tree', 'Tree'],
-        'geometry': [
-            'POLYGON ((0 0, 0 10, 10 10, 10 0, 0 0))',
-            'POLYGON ((20 20, 20 30, 30 30, 30 20, 20 20))'
-        ]
-    })
+    df_wkt = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.png", "OSBS_029.png"],
+            "xmin": [0, 20],
+            "ymin": [0, 20],
+            "xmax": [10, 30],
+            "ymax": [10, 30],
+            "label": ["Tree", "Tree"],
+            "geometry": [
+                "POLYGON ((0 0, 0 10, 10 10, 10 0, 0 0))",
+                "POLYGON ((20 20, 20 30, 30 30, 30 20, 20 20))",
+            ],
+        }
+    )
 
     result_wkt = utilities.read_file(
-        input=df_wkt,
-        root_dir=os.path.dirname(get_data('OSBS_029.tif'))
+        input=df_wkt, root_dir=os.path.dirname(get_data("OSBS_029.tif"))
     )
 
     assert isinstance(result_wkt, gpd.GeoDataFrame)
-    assert 'geometry' in result_wkt.columns
+    assert "geometry" in result_wkt.columns
     assert isinstance(result_wkt.geometry, gpd.GeoSeries)
-    assert all(result_wkt.geometry.geom_type == 'Polygon')
+    assert all(result_wkt.geometry.geom_type == "Polygon")
     assert len(result_wkt) == 2
 
     # Test Case 2: DataFrame with shapely geometry objects
-    df_shapely = pd.DataFrame({
-        'image_path': ['OSBS_029.png', 'OSBS_029.png'],
-        'xmin': [0, 20],
-        'ymin': [0, 20],
-        'xmax': [10, 30],
-        'ymax': [10, 30],
-        'label': ['Tree', 'Tree'],
-        'geometry': [geometry.box(0, 0, 10, 10), geometry.box(20, 20, 30, 30)]
-    })
+    df_shapely = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.png", "OSBS_029.png"],
+            "xmin": [0, 20],
+            "ymin": [0, 20],
+            "xmax": [10, 30],
+            "ymax": [10, 30],
+            "label": ["Tree", "Tree"],
+            "geometry": [geometry.box(0, 0, 10, 10), geometry.box(20, 20, 30, 30)],
+        }
+    )
 
     result_shapely = utilities.read_file(
-        input=df_shapely,
-        root_dir=os.path.dirname(get_data('OSBS_029.tif'))
+        input=df_shapely, root_dir=os.path.dirname(get_data("OSBS_029.tif"))
     )
 
     assert isinstance(result_shapely, gpd.GeoDataFrame)
-    assert 'geometry' in result_wkt.columns
+    assert "geometry" in result_wkt.columns
     assert isinstance(result_wkt.geometry, gpd.GeoSeries)
-    assert all(result_shapely.geometry.geom_type == 'Polygon')
+    assert all(result_shapely.geometry.geom_type == "Polygon")
     assert len(result_shapely) == 2
 
 
@@ -208,7 +241,12 @@ def test_read_file_shapefile_without_image_path(tmp_path):
 
     # Provide image_path and label via read_file to fill missing columns
     rgb = os.path.basename(get_data("OSBS_029.png"))
-    result = utilities.read_file(input=str(shp_path), image_path=rgb,label="Tree", root_dir=os.path.dirname(get_data("OSBS_029.png")))
+    result = utilities.read_file(
+        input=str(shp_path),
+        image_path=rgb,
+        label="Tree",
+        root_dir=os.path.dirname(get_data("OSBS_029.png")),
+    )
 
     assert result.shape[0] == 2
     # image_path should be taken from the provided rgb_path
@@ -217,8 +255,12 @@ def test_read_file_shapefile_without_image_path(tmp_path):
     assert "label" in result.columns
     assert hasattr(result, "root_dir")
 
+
 def test_shapefile_to_annotations_invalid_epsg(tmp_path):
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:4326")
@@ -226,21 +268,32 @@ def test_shapefile_to_annotations_invalid_epsg(tmp_path):
     assert gdf.crs.to_string() == "EPSG:4326"
     image_path = get_data("OSBS_029.tif")
     with pytest.raises(ValueError):
-        _ = utilities.read_file(input=str(tmp_path / "annotations.shp"), image_path=image_path)
+        _ = utilities.read_file(
+            input=str(tmp_path / "annotations.shp"), image_path=image_path
+        )
+
 
 def test_read_file_boxes_projected(tmp_path):
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
-    gdf["geometry"] = [geometry.box(left, bottom, right, top) for left, bottom, right, top in
-                       gdf.geometry.buffer(0.5).bounds.values]
+    gdf["geometry"] = [
+        geometry.box(left, bottom, right, top)
+        for left, bottom, right, top in gdf.geometry.buffer(0.5).bounds.values
+    ]
     image_path = get_data("OSBS_029.tif")
     gdf["image_path"] = os.path.basename(image_path)
     gdf.to_file(tmp_path / "test_read_file_boxes_projected.shp")
     image_path = get_data("OSBS_029.tif")
 
-    shp = utilities.read_file(input=str(tmp_path / "test_read_file_boxes_projected.shp"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    shp = utilities.read_file(
+        input=str(tmp_path / "test_read_file_boxes_projected.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
     assert shp.shape[0] == 2
     assert "image_path" in shp.columns
     assert "label" in shp.columns
@@ -251,10 +304,16 @@ def test_read_file_points_csv(tmp_path):
     x = [10, 20]
     y = [20, 20]
     labels = ["Tree", "Tree"]
-    image_path = [os.path.basename(get_data("OSBS_029.tif")), os.path.basename(get_data("OSBS_029.tif"))]
+    image_path = [
+        os.path.basename(get_data("OSBS_029.tif")),
+        os.path.basename(get_data("OSBS_029.tif")),
+    ]
     df = pd.DataFrame({"x": x, "y": y, "label": labels, "image_path": image_path})
     df.to_csv(tmp_path / "test_read_file_points.csv", index=False)
-    read_df = utilities.read_file(input=str(tmp_path / "test_read_file_points.csv"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    read_df = utilities.read_file(
+        input=str(tmp_path / "test_read_file_points.csv"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     assert read_df.shape[0] == 2
     assert "image_path" in read_df.columns
@@ -264,16 +323,27 @@ def test_read_file_points_csv(tmp_path):
 
 def test_read_file_polygons_csv(tmp_path):
     # Create a sample GeoDataFrame with polygon geometries with 6 points
-    sample_geometry = [geometry.Polygon([(0, 0), (0, 2), (1, 1), (1, 0), (0, 0)]),
-                       geometry.Polygon([(2, 2), (2, 4), (3, 3), (3, 2), (2, 2)])]
+    sample_geometry = [
+        geometry.Polygon([(0, 0), (0, 2), (1, 1), (1, 0), (0, 0)]),
+        geometry.Polygon([(2, 2), (2, 4), (3, 3), (3, 2), (2, 2)]),
+    ]
 
     labels = ["Tree", "Tree"]
     image_path = os.path.basename(get_data("OSBS_029.png"))
-    df = pd.DataFrame({"geometry": sample_geometry, "label": labels, "image_path": os.path.basename(image_path)})
+    df = pd.DataFrame(
+        {
+            "geometry": sample_geometry,
+            "label": labels,
+            "image_path": os.path.basename(image_path),
+        }
+    )
     df.to_csv(tmp_path / "test_read_file_polygons.csv", index=False)
 
     # Call the function under test
-    annotations = utilities.read_file(input=str(tmp_path / "test_read_file_polygons.csv"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    annotations = utilities.read_file(
+        input=str(tmp_path / "test_read_file_polygons.csv"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     # Assert the expected number of annotations
     assert annotations.shape[0] == 2
@@ -284,16 +354,24 @@ def test_read_file_polygons_csv(tmp_path):
 
 
 def test_read_file_polygons_projected(tmp_path):
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
-    gdf["geometry"] = [geometry.Polygon([(left, bottom), (left, top), (right, top), (right, bottom)]) for
-                       left, bottom, right, top in gdf.geometry.buffer(0.5).bounds.values]
+    gdf["geometry"] = [
+        geometry.Polygon([(left, bottom), (left, top), (right, top), (right, bottom)])
+        for left, bottom, right, top in gdf.geometry.buffer(0.5).bounds.values
+    ]
     image_path = get_data("OSBS_029.tif")
     gdf["image_path"] = os.path.basename(image_path)
     gdf.to_file(tmp_path / "test_read_file_polygons_projected.shp")
-    shp = utilities.read_file(input=str(tmp_path / "test_read_file_polygons_projected.shp"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    shp = utilities.read_file(
+        input=str(tmp_path / "test_read_file_polygons_projected.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     assert shp.shape[0] == 2
     assert "image_path" in shp.columns
@@ -302,14 +380,20 @@ def test_read_file_polygons_projected(tmp_path):
 
 
 def test_read_file_points_projected(tmp_path):
-    sample_geometry = [geometry.Point(404211.9 + 10, 3285102 + 20), geometry.Point(404211.9 + 20, 3285102 + 20)]
+    sample_geometry = [
+        geometry.Point(404211.9 + 10, 3285102 + 20),
+        geometry.Point(404211.9 + 20, 3285102 + 20),
+    ]
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
     gdf = gpd.GeoDataFrame(df, geometry="geometry", crs="EPSG:32617")
     image_path = get_data("OSBS_029.tif")
     gdf["image_path"] = os.path.basename(image_path)
     gdf.to_file(tmp_path / "test_read_file_points_projected.shp")
-    shp = utilities.read_file(input=str(tmp_path / "test_read_file_points_projected.shp"), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    shp = utilities.read_file(
+        input=str(tmp_path / "test_read_file_points_projected.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.tif")),
+    )
 
     assert shp.shape[0] == 2
     assert shp.geometry.iloc[0].type == "Point"
@@ -327,7 +411,10 @@ def test_read_file_boxes_unprojected(tmp_path):
     image_path = get_data("OSBS_029.png")
     gdf["image_path"] = os.path.basename(image_path)
     gdf.to_file(tmp_path / "test_read_file_boxes_unprojected.shp")
-    annotations = utilities.read_file(input=str(tmp_path / "test_read_file_boxes_unprojected.shp"), root_dir=os.path.dirname(get_data("OSBS_029.png")))
+    annotations = utilities.read_file(
+        input=str(tmp_path / "test_read_file_boxes_unprojected.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.png")),
+    )
 
     # Assert the expected number of annotations and geometry type
     assert annotations.shape[0] == 2
@@ -347,7 +434,10 @@ def test_read_file_points_unprojected(tmp_path):
     gdf["image_path"] = os.path.basename(image_path)
     gdf.to_file(tmp_path / "test_read_file_points_unprojected.shp")
 
-    annotations = utilities.read_file(input=str(tmp_path / "test_read_file_points_unprojected.shp"), root_dir=os.path.dirname(get_data("OSBS_029.png")))
+    annotations = utilities.read_file(
+        input=str(tmp_path / "test_read_file_points_unprojected.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.png")),
+    )
 
     # Assert the expected number of annotations
     assert annotations.shape[0] == 2
@@ -359,8 +449,10 @@ def test_read_file_points_unprojected(tmp_path):
 
 def test_read_file_polygons_unprojected(tmp_path):
     # Create a sample GeoDataFrame with polygon geometries with 6 points
-    sample_geometry = [geometry.Polygon([(0, 0), (0, 2), (1, 1), (1, 0), (0, 0)]),
-                       geometry.Polygon([(2, 2), (2, 4), (3, 3), (3, 2), (2, 2)])]
+    sample_geometry = [
+        geometry.Polygon([(0, 0), (0, 2), (1, 1), (1, 0), (0, 0)]),
+        geometry.Polygon([(2, 2), (2, 4), (3, 3), (3, 2), (2, 2)]),
+    ]
 
     labels = ["Tree", "Tree"]
     df = pd.DataFrame({"geometry": sample_geometry, "label": labels})
@@ -370,7 +462,10 @@ def test_read_file_polygons_unprojected(tmp_path):
     gdf.to_file(tmp_path / "test_read_file_polygons_unprojected.shp")
 
     # Call the function under test
-    annotations = utilities.read_file(input=str(tmp_path / "test_read_file_polygons_unprojected.shp"), root_dir=os.path.dirname(get_data("OSBS_029.png")))
+    annotations = utilities.read_file(
+        input=str(tmp_path / "test_read_file_polygons_unprojected.shp"),
+        root_dir=os.path.dirname(get_data("OSBS_029.png")),
+    )
 
     # Assert the expected number of annotations
     assert annotations.shape[0] == 2
@@ -385,10 +480,17 @@ def test_crop_raster_valid_crop(tmp_path):
     raster_bounds = rio.open(rgb_path).bounds
 
     # Define the bounds for cropping
-    bounds = (raster_bounds[0] + 10, raster_bounds[1] + 10, raster_bounds[0] + 30, raster_bounds[1] + 30)
+    bounds = (
+        raster_bounds[0] + 10,
+        raster_bounds[1] + 10,
+        raster_bounds[0] + 30,
+        raster_bounds[1] + 30,
+    )
 
     # Call the function under test
-    result = utilities.crop_raster(bounds, rgb_path=rgb_path, savedir=tmp_path, filename="crop")
+    result = utilities.crop_raster(
+        bounds, rgb_path=rgb_path, savedir=tmp_path, filename="crop"
+    )
 
     # Assert the output filename (normalize both paths)
     expected_filename = str(tmp_path / "crop.tif")
@@ -408,11 +510,18 @@ def test_crop_raster_invalid_crop(tmp_path):
     raster_bounds = rio.open(rgb_path).bounds
 
     # Define the bounds for cropping
-    bounds = (raster_bounds[0] - 100, raster_bounds[1] - 100, raster_bounds[0] - 30, raster_bounds[1] - 30)
+    bounds = (
+        raster_bounds[0] - 100,
+        raster_bounds[1] - 100,
+        raster_bounds[0] - 30,
+        raster_bounds[1] - 30,
+    )
 
     # Call the function under test
     with pytest.raises(ValueError):
-        _ = utilities.crop_raster(bounds, rgb_path=rgb_path, savedir=tmp_path, filename="crop")
+        _ = utilities.crop_raster(
+            bounds, rgb_path=rgb_path, savedir=tmp_path, filename="crop"
+        )
 
 
 def test_crop_raster_no_savedir():
@@ -420,8 +529,12 @@ def test_crop_raster_no_savedir():
     raster_bounds = rio.open(rgb_path).bounds
 
     # Define the bounds for cropping
-    bounds = (int(raster_bounds[0] + 10), int(raster_bounds[1] + 10),
-              int(raster_bounds[0] + 20), int(raster_bounds[1] + 20))
+    bounds = (
+        int(raster_bounds[0] + 10),
+        int(raster_bounds[1] + 10),
+        int(raster_bounds[0] + 20),
+        int(raster_bounds[1] + 20),
+    )
 
     # Call the function under test
     result = utilities.crop_raster(bounds, rgb_path=rgb_path)
@@ -440,7 +553,9 @@ def test_crop_raster_png_unprojected(tmp_path):
     filename = "crop"
 
     # Call the function under test
-    result = utilities.crop_raster(bounds, rgb_path=rgb_path, savedir=savedir, filename=filename, driver="PNG")
+    result = utilities.crop_raster(
+        bounds, rgb_path=rgb_path, savedir=savedir, filename=filename, driver="PNG"
+    )
 
     # Assert the output filename (normalize both paths)
     expected_filename = str(tmp_path / "crop.png")
@@ -460,7 +575,10 @@ def test_geo_to_image_coordinates_UTM_N():
     annotations = get_data("2018_SJER_3_252000_4107000_image_477.csv")
     path_to_raster = get_data("2018_SJER_3_252000_4107000_image_477.tif")
     src = rio.open(path_to_raster)
-    original = utilities.read_file(annotations, root_dir=os.path.dirname(get_data("2018_SJER_3_252000_4107000_image_477.tif")))
+    original = utilities.read_file(
+        annotations,
+        root_dir=os.path.dirname(get_data("2018_SJER_3_252000_4107000_image_477.tif")),
+    )
     assert original.crs is None
 
     geo_coords = utilities.image_to_geo_coordinates(original)
@@ -472,18 +590,25 @@ def test_geo_to_image_coordinates_UTM_N():
     # geo_coords.plot(ax=ax, color="red")
     # plt.show()
 
-    assert geo_coords[geo_coords.intersects(src_window)].shape[0] == pd.read_csv(annotations).shape[0]
+    assert (
+        geo_coords[geo_coords.intersects(src_window)].shape[0]
+        == pd.read_csv(annotations).shape[0]
+    )
 
     # Convert to image coordinates
-    image_coords = utilities.geo_to_image_coordinates(geo_coords, image_bounds=src.bounds, image_resolution=src.res[0])
+    image_coords = utilities.geo_to_image_coordinates(
+        geo_coords, image_bounds=src.bounds, image_resolution=src.res[0]
+    )
     assert image_coords.crs is None
 
     # Confirm overlap
     numpy_image = src.read()
     channels, height, width = numpy_image.shape
     numpy_window = geometry.box(0, 0, width, height)
-    assert image_coords[image_coords.intersects(numpy_window)].shape[0] == pd.read_csv(
-        annotations).shape[0]
+    assert (
+        image_coords[image_coords.intersects(numpy_window)].shape[0]
+        == pd.read_csv(annotations).shape[0]
+    )
 
 
 def test_geo_to_image_coordinates_UTM_S():
@@ -499,18 +624,25 @@ def test_geo_to_image_coordinates_UTM_S():
     # geo_coords.plot(ax=ax, color="red")
     # plt.show()
 
-    assert geo_coords[geo_coords.intersects(src_window)].shape[0] == gpd.read_file(
-        annotations).shape[0]
+    assert (
+        geo_coords[geo_coords.intersects(src_window)].shape[0]
+        == gpd.read_file(annotations).shape[0]
+    )
 
     # Convert to image coordinates
-    image_coords = utilities.geo_to_image_coordinates(geo_coords, image_bounds=src.bounds, image_resolution=src.res[0])
+    image_coords = utilities.geo_to_image_coordinates(
+        geo_coords, image_bounds=src.bounds, image_resolution=src.res[0]
+    )
     assert image_coords.crs is None
 
     # Confirm overlap
     numpy_image = src.read()
     channels, height, width = numpy_image.shape
     numpy_window = geometry.box(0, 0, width, height)
-    assert image_coords[image_coords.intersects(numpy_window)].shape[0] == gpd.read_file(annotations).shape[0]
+    assert (
+        image_coords[image_coords.intersects(numpy_window)].shape[0]
+        == gpd.read_file(annotations).shape[0]
+    )
 
 
 def test_image_to_geo_coordinates():
@@ -518,7 +650,10 @@ def test_image_to_geo_coordinates():
     path_to_raster = get_data("2018_SJER_3_252000_4107000_image_477.tif")
 
     # Convert to image coordinates
-    gdf = utilities.read_file(annotations, root_dir=os.path.dirname(get_data("2018_SJER_3_252000_4107000_image_477.tif")))
+    gdf = utilities.read_file(
+        annotations,
+        root_dir=os.path.dirname(get_data("2018_SJER_3_252000_4107000_image_477.tif")),
+    )
 
     # Confirm it has no crs
     assert gdf.crs is None
@@ -527,7 +662,10 @@ def test_image_to_geo_coordinates():
     src = rio.open(path_to_raster)
     geo_coords = utilities.image_to_geo_coordinates(gdf)
     src_window = geometry.box(*src.bounds)
-    assert geo_coords[geo_coords.intersects(src_window)].shape[0] == pd.read_csv(annotations).shape[0]
+    assert (
+        geo_coords[geo_coords.intersects(src_window)].shape[0]
+        == pd.read_csv(annotations).shape[0]
+    )
 
     # Plot using geopandas
     # fig, ax = plt.subplots(figsize=(10, 10))
@@ -549,7 +687,10 @@ def test_image_to_geo_coordinates_boxes():
     path_to_raster = get_data("2018_SJER_3_252000_4107000_image_477.tif")
 
     # Convert to image coordinates
-    gdf = utilities.read_file(input=annotations, root_dir=os.path.dirname(get_data("2018_SJER_3_252000_4107000_image_477.tif")))
+    gdf = utilities.read_file(
+        input=annotations,
+        root_dir=os.path.dirname(get_data("2018_SJER_3_252000_4107000_image_477.tif")),
+    )
 
     # Confirm it has no crs
     assert gdf.crs is None
@@ -558,7 +699,10 @@ def test_image_to_geo_coordinates_boxes():
     src = rio.open(path_to_raster)
     geo_coords = utilities.image_to_geo_coordinates(gdf)
     src_window = geometry.box(*src.bounds)
-    assert geo_coords[geo_coords.intersects(src_window)].shape[0] == pd.read_csv(annotations).shape[0]
+    assert (
+        geo_coords[geo_coords.intersects(src_window)].shape[0]
+        == pd.read_csv(annotations).shape[0]
+    )
 
     # Plot using geopandas
     # fig, ax = plt.subplots(figsize=(10, 10))
@@ -583,7 +727,10 @@ def test_image_to_geo_coordinates_points():
     src = rio.open(path_to_raster)
     geo_coords = utilities.image_to_geo_coordinates(gdf)
     src_window = geometry.box(*src.bounds)
-    assert geo_coords[geo_coords.intersects(src_window)].shape[0] == pd.read_csv(annotations).shape[0]
+    assert (
+        geo_coords[geo_coords.intersects(src_window)].shape[0]
+        == pd.read_csv(annotations).shape[0]
+    )
 
     # Plot using geopandas
     # fig, ax = plt.subplots(figsize=(10, 10))
@@ -609,7 +756,10 @@ def test_image_to_geo_coordinates_polygons():
     src = rio.open(path_to_raster)
     geo_coords = utilities.image_to_geo_coordinates(gdf)
     src_window = geometry.box(*src.bounds)
-    assert geo_coords[geo_coords.intersects(src_window)].shape[0] == pd.read_csv(annotations).shape[0]
+    assert (
+        geo_coords[geo_coords.intersects(src_window)].shape[0]
+        == pd.read_csv(annotations).shape[0]
+    )
 
     # Plot using geopandas
     # fig, ax = plt.subplots(figsize=(10, 10))
@@ -619,37 +769,33 @@ def test_image_to_geo_coordinates_polygons():
     # plt.show()
 
 
-
 def test_read_coco_json(tmp_path):
     """Test reading a COCO format JSON file"""
     # Create a sample COCO JSON structure
     coco_data = {
         "images": [
             {"id": 1, "file_name": "OSBS_029.png"},
-            {"id": 2, "file_name": "OSBS_029.tif"}
+            {"id": 2, "file_name": "OSBS_029.tif"},
         ],
-        "categories": [
-            {"id": 0, "name": "Tree"},
-            {"id": 1, "name": "Bird"}
-        ],
+        "categories": [{"id": 0, "name": "Tree"}, {"id": 1, "name": "Bird"}],
         "annotations": [
             {
                 "image_id": 1,
                 "segmentation": [[0, 0, 0, 10, 10, 10, 10, 0]],  # Simple square
                 "category_id": 0,
-                "bbox": [0,0,10,10],
+                "bbox": [0, 0, 10, 10],
                 "area": 100,
-                "iscrowd": 0
+                "iscrowd": 0,
             },
             {
                 "image_id": 2,
                 "segmentation": [[5, 5, 5, 15, 15, 15, 15, 5]],  # Another square
                 "category_id": 1,
-                "bbox": [5,5,10,10],
+                "bbox": [5, 5, 10, 10],
                 "area": 100,
-                "iscrowd": 0
-            }
-        ]
+                "iscrowd": 0,
+            },
+        ],
     }
 
     # Write the sample JSON to a temporary file
@@ -658,14 +804,24 @@ def test_read_coco_json(tmp_path):
         json.dump(coco_data, f)
 
     # Read the file using our utility
-    df = utilities.read_file(str(json_path), root_dir=os.path.dirname(get_data("OSBS_029.png")))
+    df = utilities.read_file(
+        str(json_path), root_dir=os.path.dirname(get_data("OSBS_029.png"))
+    )
 
     # Assert the dataframe has the expected structure
     assert df.shape[0] == 2  # Two annotations
 
     expected_cols = {
-        "image_id", "image_path", "iscrowd", "geometry",
-        "xmin", "ymin", "xmax", "ymax", "area", "label"
+        "image_id",
+        "image_path",
+        "iscrowd",
+        "geometry",
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "area",
+        "label",
     }
     assert expected_cols.issubset(df.columns)
 
@@ -695,7 +851,7 @@ def test_format_geometry_box():
     prediction = {
         "boxes": torch.tensor([[10, 20, 30, 40], [50, 60, 70, 80]]),
         "labels": torch.tensor([0, 0]),
-        "scores": torch.tensor([1.0, 0.8])
+        "scores": torch.tensor([1.0, 0.8]),
     }
 
     # Format geometry
@@ -703,7 +859,15 @@ def test_format_geometry_box():
 
     # Check output format
     assert isinstance(result, pd.DataFrame)
-    assert list(result.columns) == ["xmin", "ymin", "xmax", "ymax", "label", "score", "geometry"]
+    assert list(result.columns) == [
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "label",
+        "score",
+        "geometry",
+    ]
     assert len(result) == 2
 
     # Check values
@@ -721,7 +885,7 @@ def test_format_geometry_empty():
     prediction = {
         "boxes": torch.tensor([]),
         "labels": torch.tensor([]),
-        "scores": torch.tensor([])
+        "scores": torch.tensor([]),
     }
 
     # Format geometry
@@ -730,13 +894,14 @@ def test_format_geometry_empty():
     # Check output format
     assert result is None
 
+
 def test_format_geometry_multi_class():
     """Test formatting predictions with multiple classes"""
     # Create predictions with different classes
     prediction = {
         "boxes": torch.tensor([[10, 20, 30, 40], [50, 60, 70, 80]]),
         "labels": torch.tensor([0, 1]),  # Different classes
-        "scores": torch.tensor([0.9, 0.8])
+        "scores": torch.tensor([0.9, 0.8]),
     }
 
     # Format geometry
@@ -744,7 +909,15 @@ def test_format_geometry_multi_class():
 
     # Check output format
     assert isinstance(result, pd.DataFrame)
-    assert list(result.columns) == ["xmin", "ymin", "xmax", "ymax", "label", "score", "geometry"]
+    assert list(result.columns) == [
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "label",
+        "score",
+        "geometry",
+    ]
     assert len(result) == 2
 
     # Check values
@@ -757,7 +930,7 @@ def test_format_geometry_invalid_input():
     # Test with missing required keys
     prediction = {
         "boxes": torch.tensor([[10, 20, 30, 40]]),
-        "labels": torch.tensor([0])
+        "labels": torch.tensor([0]),
         # Missing scores
     }
 
@@ -768,7 +941,7 @@ def test_format_geometry_invalid_input():
     prediction = {
         "boxes": torch.tensor([[10, 20, 30, 40], [50, 60, 70, 80]]),
         "labels": torch.tensor([0]),  # Only one label
-        "scores": torch.tensor([0.9, 0.8])
+        "scores": torch.tensor([0.9, 0.8]),
     }
 
     with pytest.raises(ValueError):
@@ -781,7 +954,7 @@ def test_format_geometry_with_geometry_column():
     prediction = {
         "boxes": torch.tensor([[10, 20, 30, 40], [50, 60, 70, 80]]),
         "labels": torch.tensor([0, 0]),
-        "scores": torch.tensor([0.9, 0.8])
+        "scores": torch.tensor([0.9, 0.8]),
     }
 
     # Format geometry
@@ -803,7 +976,7 @@ def test_format_geometry_point():
     prediction = {
         "points": torch.tensor([[10, 20], [50, 60]]),
         "labels": torch.tensor([0, 0]),
-        "scores": torch.tensor([0.9, 0.8])
+        "scores": torch.tensor([0.9, 0.8]),
     }
 
     result = utilities.format_geometry(prediction, geom_type="point")
@@ -854,8 +1027,9 @@ def test_determine_geometry_type_masks():
 
 def test_determine_geometry_type_multipolygon():
     """A MultiPolygon frame is a polygon, not a box."""
-    multi = geometry.MultiPolygon([geometry.box(0, 0, 10, 10),
-                                   geometry.box(20, 20, 30, 30)])
+    multi = geometry.MultiPolygon(
+        [geometry.box(0, 0, 10, 10), geometry.box(20, 20, 30, 30)]
+    )
     df = gpd.GeoDataFrame(geometry=[multi])
 
     assert utilities.determine_geometry_type(df) == "polygon"
@@ -882,10 +1056,13 @@ def test_mask_to_polygon_traces_rectangle():
     assert polygon.bounds == (xmin, ymin, xmax - 1, ymax - 1)
 
 
-@pytest.mark.parametrize("mask", [
-    np.zeros((10, 10), dtype=np.uint8),  # no contour at all
-    np.pad(np.ones((1, 2), dtype=np.uint8), ((0, 9), (0, 8))),  # 2-pixel line
-])
+@pytest.mark.parametrize(
+    "mask",
+    [
+        np.zeros((10, 10), dtype=np.uint8),  # no contour at all
+        np.pad(np.ones((1, 2), dtype=np.uint8), ((0, 9), (0, 8))),  # 2-pixel line
+    ],
+)
 def test_mask_to_polygon_degenerate(mask):
     """Masks without a traceable contour return an empty polygon."""
     assert utilities.mask_to_polygon(mask).is_empty
@@ -937,10 +1114,13 @@ def test_format_polygons_uses_supplied_polygons():
     assert all(a.equals(b) for a, b in zip(df.geometry, polygons, strict=True))
 
 
-@pytest.mark.parametrize("key, empty", [
-    ("masks", torch.zeros((0, 100, 100), dtype=torch.uint8)),
-    ("polygons", []),
-])
+@pytest.mark.parametrize(
+    "key, empty",
+    [
+        ("masks", torch.zeros((0, 100, 100), dtype=torch.uint8)),
+        ("polygons", []),
+    ],
+)
 def test_format_polygons_no_instances(key, empty):
     """A prediction with no instances returns None."""
     prediction = {
@@ -976,7 +1156,7 @@ def test_read_coco_rle_segmentation(tmp_path):
                 "category_id": 0,
                 "bbox": [xmin, ymin, width, height],
                 "area": width * height,
-                "iscrowd": 0
+                "iscrowd": 0,
             },
             {
                 # Uncompressed RLE, 'counts' as a list, decoded via frPyObjects
@@ -985,7 +1165,7 @@ def test_read_coco_rle_segmentation(tmp_path):
                 "category_id": 0,
                 "bbox": [0, 0, size, size],
                 "area": size * size,
-                "iscrowd": 0
+                "iscrowd": 0,
             },
             {
                 # An all-zero RLE has no contour and should be dropped
@@ -994,9 +1174,9 @@ def test_read_coco_rle_segmentation(tmp_path):
                 "category_id": 0,
                 "bbox": [0, 0, 0, 0],
                 "area": 0,
-                "iscrowd": 0
-            }
-        ]
+                "iscrowd": 0,
+            },
+        ],
     }
 
     json_path = tmp_path / "annotations_rle.json"
@@ -1018,24 +1198,26 @@ def test_read_coco_rle_segmentation(tmp_path):
 def test_read_file_column_names():
     """Ensure read_file does not change incoming DataFrame columns (siteID -> siteID)."""
     # Create minimal DataFrame with box geometry columns and a capitalized siteID
-    df = pd.DataFrame({
-        'xmin': [0],
-        'ymin': [0],
-        'xmax': [10],
-        'ymax': [10],
-        'label': ['Tree'],
-        'siteID': ['TEST_SITE'],
-        "image_path": [os.path.basename(get_data("OSBS_029.tif"))]
-    })
+    df = pd.DataFrame(
+        {
+            "xmin": [0],
+            "ymin": [0],
+            "xmax": [10],
+            "ymax": [10],
+            "label": ["Tree"],
+            "siteID": ["TEST_SITE"],
+            "image_path": [os.path.basename(get_data("OSBS_029.tif"))],
+        }
+    )
 
     result = utilities.read_file(df, root_dir=os.path.dirname(get_data("OSBS_029.tif")))
 
     # Column names should not be changed
-    assert 'siteID' in df.columns
-    assert 'siteID' in result.columns
+    assert "siteID" in df.columns
+    assert "siteID" in result.columns
 
     # Value should be preserved under the lowercased column
-    assert result.loc[0, 'siteID'] == 'TEST_SITE'
+    assert result.loc[0, "siteID"] == "TEST_SITE"
     assert "image_path" in result.columns
     assert "label" in result.columns
     assert hasattr(result, "root_dir")

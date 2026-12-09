@@ -3,28 +3,24 @@
 import os
 import urllib
 
-import pytest
 import matplotlib
 import matplotlib.pyplot as plt
+import pytest
 
 # Configure matplotlib to use non-interactive backend for testing
-matplotlib.use('Agg')  # Use non-interactive backend
+matplotlib.use("Agg")  # Use non-interactive backend
 plt.ioff()  # Turn off interactive mode
 
-from deepforest import _ROOT
-from deepforest import get_data
-from deepforest import main
-from deepforest import utilities
+from deepforest import _ROOT, get_data, main, utilities
 
-
-collect_ignore = ['setup.py']
+collect_ignore = ["setup.py"]
 
 
 @pytest.fixture(autouse=True)
 def cleanup_matplotlib():
     """Clean up matplotlib figures after each test to prevent memory leaks"""
     yield
-    plt.close('all')  # Close all figures after each test
+    plt.close("all")  # Close all figures after each test
 
 
 @pytest.fixture(scope="session")
@@ -60,7 +56,9 @@ def ROOT():
 
 @pytest.fixture(scope="session")
 def two_class_m(tmp_path_factory):
-    m = main.deepforest(config_args={"num_classes": 2, "label_dict": {"Alive": 0, "Dead": 1}})
+    m = main.deepforest(
+        config_args={"num_classes": 2, "label_dict": {"Alive": 0, "Dead": 1}}
+    )
     m.config.train.csv_file = get_data("testfile_multi.csv")
     m.config.train.root_dir = os.path.dirname(get_data("testfile_multi.csv"))
     m.config.train.fast_dev_run = True
@@ -94,6 +92,7 @@ def m(download_release, tmp_path_factory):
 
     return m
 
+
 @pytest.fixture(scope="session")
 def m_point(download_release, tmp_path_factory):
     m = main.deepforest(config="point")
@@ -115,8 +114,7 @@ def m_point(download_release, tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def dinov3_encoder(tmp_path_factory):
-    """A small, randomly initialized DINOv3 encoder saved to disk.
-    """
+    """A small, randomly initialized DINOv3 encoder saved to disk."""
     from transformers import DINOv3ViTConfig, DINOv3ViTImageProcessor, DINOv3ViTModel
 
     path = tmp_path_factory.mktemp("dinov3-encoder")

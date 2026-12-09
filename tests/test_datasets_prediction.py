@@ -9,26 +9,39 @@ from deepforest import get_data
 from deepforest import predict
 from shapely import geometry
 import pandas as pd
-from deepforest.datasets.prediction import TiledRaster, SingleImage, MultiImage, FromCSVFile, PredictionDataset, _is_tiled
+from deepforest.datasets.prediction import (
+    TiledRaster,
+    SingleImage,
+    MultiImage,
+    FromCSVFile,
+    PredictionDataset,
+    _is_tiled,
+)
 
 
 def test_TiledRaster():
     tile_path = get_data("test_tiled.tif")
-    ds = TiledRaster(path=tile_path,
-                             patch_size=300,
-                             patch_overlap=0)
+    ds = TiledRaster(path=tile_path, patch_size=300, patch_overlap=0)
     assert len(ds) == 16
 
     # assert crop shape
     assert ds[1].shape == (3, 300, 300)
 
+
 def _write_geotiff(path, tiled, width=512, height=512, count=3):
     import rasterio as rio
     from rasterio.transform import from_origin
 
-    profile = dict(driver="GTiff", dtype="uint8", count=count, width=width,
-                   height=height, crs="EPSG:32617",
-                   transform=from_origin(0, height, 1, 1), tiled=tiled)
+    profile = dict(
+        driver="GTiff",
+        dtype="uint8",
+        count=count,
+        width=width,
+        height=height,
+        crs="EPSG:32617",
+        transform=from_origin(0, height, 1, 1),
+        tiled=tiled,
+    )
     if tiled:
         profile.update(blockxsize=256, blockysize=256)
     with rio.open(path, "w", **profile) as dst:
@@ -58,10 +71,7 @@ def test_TiledRaster_not_tiled(tmp_path):
 
 
 def test_SingleImage_path():
-    ds = SingleImage(
-        path=get_data("OSBS_029.png"),
-        patch_size=300,
-        patch_overlap=0)
+    ds = SingleImage(path=get_data("OSBS_029.png"), patch_size=300, patch_overlap=0)
 
     assert len(ds) == 4
     assert ds[0].shape == (3, 300, 300)
@@ -69,33 +79,42 @@ def test_SingleImage_path():
     for i in range(len(ds)):
         assert ds.get_crop(i).shape == (3, 300, 300)
 
+
 def test_invalid_image_shape():
     # Not 3 channels
     test_data = (np.random.rand(300, 300, 4) * 255).astype(np.uint8)
     with pytest.raises(ValueError):
         SingleImage(image=Image.fromarray(test_data))
 
+
 def test_valid_image():
     # 8-bit, HWC
-    test_data = np.random.randint(0, 256, (300,300,3)).astype(np.uint8)
+    test_data = np.random.randint(0, 256, (300, 300, 3)).astype(np.uint8)
     SingleImage(image=Image.fromarray(test_data))
+
 
 def test_valid_array():
     # 8-bit, HWC
-    test_data = np.random.randint(0, 256, (300,300,3)).astype(np.uint8)
+    test_data = np.random.randint(0, 256, (300, 300, 3)).astype(np.uint8)
     SingleImage(image=test_data)
 
+
 def test_MultiImage():
-    ds = MultiImage(paths=[get_data("OSBS_029.png"), get_data("OSBS_029.png")],
-                    patch_size=300,
-                    patch_overlap=0)
+    ds = MultiImage(
+        paths=[get_data("OSBS_029.png"), get_data("OSBS_029.png")],
+        patch_size=300,
+        patch_overlap=0,
+    )
     # 2 windows each image 2 * 2 = 4
     assert len(ds) == 2
     assert ds[0][0].shape == (3, 300, 300)
 
+
 def test_FromCSVFile():
-    ds = FromCSVFile(csv_file=get_data("example.csv"),
-                     root_dir=os.path.dirname(get_data("example.csv")))
+    ds = FromCSVFile(
+        csv_file=get_data("example.csv"),
+        root_dir=os.path.dirname(get_data("example.csv")),
+    )
     assert len(ds) == 1
 
 

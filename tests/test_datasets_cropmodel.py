@@ -56,6 +56,7 @@ def test_bounding_box_dataset_expand_increases_window():
     assert crop_expand_10.shape[0] == crop_no_expand.shape[0] + 20
     assert crop_expand_10.shape[1] == crop_no_expand.shape[1] + 20
 
+
 def test_bounding_box_dataset_expand_clips_at_image_bounds():
     # Load annotations and corresponding image
     df = pd.read_csv(get_data("OSBS_029.csv"))
