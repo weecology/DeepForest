@@ -10,7 +10,7 @@ from deepforest.scripts.predict import predict
 from deepforest.scripts.train import train
 
 
-def main():
+def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description="DeepForest CLI")
     subparsers = parser.add_subparsers(dest="command")
 
@@ -122,16 +122,17 @@ def main():
         "--config-name", help="Name of configuration file to use", default="config"
     )
 
-    args, overrides = parser.parse_known_args()
+    args, overrides = parser.parse_known_args(argv)
 
     if args.config_dir is not None:
-        initialize_config_dir(version_base=None, config_dir=args.config_dir)
+        ctx = initialize_config_dir(version_base=None, config_dir=args.config_dir)
     else:
-        initialize(version_base=None, config_path="pkg://deepforest.conf")
+        ctx = initialize(version_base=None, config_path="pkg://deepforest.conf")
 
-    base = OmegaConf.structured(StructuredConfig)
-    cfg = compose(config_name=args.config_name, overrides=overrides)
-    cfg = OmegaConf.merge(base, cfg)
+    with ctx:
+        base = OmegaConf.structured(StructuredConfig)
+        cfg = compose(config_name=args.config_name, overrides=overrides)
+        cfg = OmegaConf.merge(base, cfg)
 
     if args.command == "predict":
         predict(

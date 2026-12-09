@@ -39,14 +39,15 @@ def evaluate(
     Returns:
         None
     """
-    m = deepforest(config=config)
-
     if ground_truth is None:
         if config.validation.csv_file is None:
             raise ValueError(
                 "No CSV file provided and config.validation.csv_file is not set"
             )
         ground_truth = config.validation.csv_file
+
+    m = deepforest(config=config)
+    if ground_truth == config.validation.csv_file:
         m.print(f"Using validation CSV from config: {ground_truth}")
 
     if root_dir is None:

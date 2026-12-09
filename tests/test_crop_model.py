@@ -19,10 +19,10 @@ def test_model_no_args(config):
 
 @pytest.fixture()
 def crop_model():
-    crop_model = model.CropModel()
-    crop_model.create_model(num_classes=2)
+    cm = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    cm.create_model(num_classes=2, pretrained=False)
 
-    return crop_model
+    return cm
 
 
 @pytest.fixture()
@@ -45,7 +45,7 @@ def crop_model_data(crop_model, tmp_path):
 
 def test_crop_model(crop_model):
     # Test forward pass
-    x = torch.rand(4, 3, 224, 224)
+    x = torch.rand(4, 3, 32, 32)
     output = crop_model.forward(x)
     assert output.shape == (4, 2)
 
@@ -91,7 +91,7 @@ def test_crop_model_custom_transform(crop_model):
         return transforms.Compose(data_transforms)
 
     # Test custom transform
-    x = torch.rand(4, 3, 300, 300)
+    x = torch.rand(4, 3, 64, 64)
     crop_model.get_transform = custom_transform
     output = crop_model.forward(x)
     assert output.shape == (4, 2)
@@ -101,7 +101,6 @@ def test_crop_model_configurable_resize():
     """Test that CropModel resize dimensions can be configured"""
     # Test with default resize dimensions
     default_model = model.CropModel()
-    default_model.create_model(num_classes=2)
     transform = default_model.get_transform(augmentations=None)
 
     # Check that default resize is [224, 224]
@@ -112,9 +111,9 @@ def test_crop_model_configurable_resize():
     assert resize_transform[0].size == [224, 224]
 
     # Test with custom resize dimensions
-    custom_config = {"resize": [300, 300]}
+    custom_config = {"architecture": "resnet18", "resize": [64, 64]}
     custom_model = model.CropModel(config_args=custom_config)
-    custom_model.create_model(num_classes=2)
+    custom_model.create_model(num_classes=2, pretrained=False)
     custom_transform = custom_model.get_transform(augmentations=None)
 
     # Check that custom resize is applied
@@ -122,10 +121,10 @@ def test_crop_model_configurable_resize():
         t for t in custom_transform.transforms if isinstance(t, transforms.Resize)
     ]
     assert len(custom_resize_transform) == 1
-    assert custom_resize_transform[0].size == [300, 300]
+    assert custom_resize_transform[0].size == [64, 64]
 
     # Test forward pass with custom resize
-    x = torch.rand(4, 3, 300, 300)
+    x = torch.rand(4, 3, 64, 64)
     output = custom_model.forward(x)
     assert output.shape == (4, 2)
 
@@ -134,7 +133,6 @@ def test_crop_model_configurable_resize():
 
     # Test with nearest interpolation (as used by NEON crop models)
     nearest_model = model.CropModel(config_args={"resize_interpolation": "nearest"})
-    nearest_model.create_model(num_classes=2)
     nearest_transform = nearest_model.get_transform(augmentations=None)
     nearest_resize = [
         t for t in nearest_transform.transforms if isinstance(t, transforms.Resize)
@@ -162,36 +160,37 @@ def test_crop_model_load_checkpoint(tmp_path_factory, crop_model):
         )
 
         # Create initial model and save checkpoint
-        crop_model = model.CropModel()
-        crop_model.create_trainer(
+        cm = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+        cm.create_trainer(
             fast_dev_run=False,
             limit_train_batches=1,
             limit_val_batches=1,
             max_epochs=1,
+            num_sanity_val_steps=0,
             default_root_dir=tmp_path_factory.mktemp("logs"),
         )
-        crop_model.load_from_disk(train_dir=crop_data_dir, val_dir=crop_data_dir)
+        cm.load_from_disk(train_dir=crop_data_dir, val_dir=crop_data_dir)
         # Initialize classification head based on discovered labels
-        crop_model.create_model(num_classes=len(crop_model.label_dict))
-        crop_model.trainer.fit(crop_model)
+        cm.create_model(num_classes=len(cm.label_dict), pretrained=False)
+        cm.trainer.fit(cm)
         checkpoint_path = out_tmp.joinpath("epoch=0-step=0.ckpt")
-        crop_model.trainer.save_checkpoint(checkpoint_path)
+        cm.trainer.save_checkpoint(checkpoint_path)
 
         # Load from checkpoint
         loaded_model = model.CropModel.load_from_checkpoint(checkpoint_path)
 
         # Test forward pass
-        x = torch.rand(4, 3, 224, 224)
+        x = torch.rand(4, 3, 32, 32)
         output = loaded_model(x)
 
         # Check output shape matches number of classes
         assert output.shape == (4, num_classes)
 
         # Check label dictionary was loaded
-        assert loaded_model.label_dict == crop_model.label_dict
+        assert loaded_model.label_dict == cm.label_dict
 
         # Check model parameters were loaded
-        for p1, p2 in zip(crop_model.parameters(), loaded_model.parameters()):
+        for p1, p2 in zip(cm.parameters(), loaded_model.parameters()):
             assert torch.equal(p1, p2)
 
 
@@ -257,7 +256,6 @@ def test_crop_model_custom_normalization():
     custom_model = model.CropModel(
         config_args={"normalize": {"mean": custom_mean, "std": custom_std}}
     )
-    custom_model.create_model(num_classes=2)
 
     norm = custom_model.normalize()
     assert norm is not None
@@ -274,7 +272,6 @@ def test_crop_model_custom_normalization():
 def test_crop_model_disabled_normalization():
     """Test that normalization can be disabled with normalize: false."""
     no_norm_model = model.CropModel(config_args={"normalize": False})
-    no_norm_model.create_model(num_classes=2)
 
     norm = no_norm_model.normalize()
     assert norm is None
@@ -290,19 +287,16 @@ def test_crop_model_normalize_missing_mean_or_std():
     mean_only = model.CropModel(
         config_args={"normalize": {"mean": [0.5, 0.5, 0.5]}}
     )
-    mean_only.create_model(num_classes=2)
     with pytest.raises(ValueError, match="Both 'mean' and 'std'"):
         mean_only.normalize()
 
     std_only = model.CropModel(
         config_args={"normalize": {"std": [0.25, 0.25, 0.25]}}
     )
-    std_only.create_model(num_classes=2)
     with pytest.raises(ValueError, match="Both 'mean' and 'std'"):
         std_only.normalize()
 
     empty_norm = model.CropModel(config_args={"normalize": {}})
-    empty_norm.create_model(num_classes=2)
     with pytest.raises(ValueError, match="Both 'mean' and 'std'"):
         empty_norm.normalize()
 
@@ -348,8 +342,8 @@ def test_create_crop_backbone_unknown():
 def test_crop_model_resnet18():
     """CropModel works with resnet18 backbone."""
     cm = CropModel(config_args={"architecture": "resnet18"})
-    cm.create_model(num_classes=3)
-    x = torch.rand(2, 3, 224, 224)
+    cm.create_model(num_classes=3, pretrained=False)
+    x = torch.rand(2, 3, 32, 32)
     out = cm(x)
     assert out.shape == (2, 3)
 
@@ -357,6 +351,6 @@ def test_crop_model_resnet18():
 def test_crop_model_default_architecture_is_resnet50():
     """When no architecture is specified, CropModel defaults to resnet50."""
     cm = CropModel()
-    cm.create_model(num_classes=2)
+    cm.create_model(num_classes=2, pretrained=False)
     # resnet50 has 2048 fc.in_features, resnet18 has 512
     assert cm.model.fc.in_features == 2048

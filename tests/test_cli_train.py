@@ -3,22 +3,26 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from importlib.resources import files
 
 import pytest
 from omegaconf import OmegaConf
 
 from deepforest import get_data
-from deepforest.utilities import load_config
+from deepforest.scripts import cli
 from deepforest.scripts.train import train
+from deepforest.utilities import load_config
 
 SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 
 
 @pytest.fixture()
-def train_config(tmp_path):
+def train_config(dinov3_encoder, tmp_path):
     return load_config(
+        config_name="dinov3",
         overrides={
+            "model": {"name": dinov3_encoder},
             "train": {
                 "epochs": 1,
                 "csv_file": get_data("OSBS_029.csv"),
@@ -29,7 +33,7 @@ def train_config(tmp_path):
                 "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
             },
             "log_root": str(tmp_path),
-        }
+        },
     )
 
 
@@ -76,6 +80,8 @@ def test_train_experiment_name(train_config, tmp_path):
 def test_train_experiment_versions(train_config, tmp_path):
     """Running train twice with the same experiment name should produce two version dirs."""
     assert train(train_config, checkpoint=False, experiment_name="repeated")
+    # Version names use 1-second timestamp resolution
+    time.sleep(1.1)
     assert train(train_config, checkpoint=False, experiment_name="repeated")
 
     log_root = Path(train_config["log_root"])
@@ -84,7 +90,7 @@ def test_train_experiment_versions(train_config, tmp_path):
     assert versions[0].name != versions[1].name
 
 
-def test_cli_train_subcommand(tmp_path):
+def test_cli_train_subcommand(dinov3_encoder, tmp_path):
     data_csv = get_data("OSBS_029.csv")
     data_root = os.path.dirname(data_csv)
 
@@ -92,8 +98,11 @@ def test_cli_train_subcommand(tmp_path):
         [
             sys.executable,
             SCRIPT,
+            "--config-name",
+            "dinov3",
             "train",
             "--disable-checkpoint",
+            f"model.name={dinov3_encoder}",
             f"log_root={tmp_path}",
             f"train.csv_file={data_csv}",
             f"train.root_dir={data_root}",
@@ -109,29 +118,28 @@ def test_cli_train_subcommand(tmp_path):
     assert result.returncode == 0
 
 
-def test_cli_train_experiment_name(tmp_path):
+def test_cli_train_experiment_name(dinov3_encoder, tmp_path):
     data_csv = get_data("OSBS_029.csv")
     data_root = os.path.dirname(data_csv)
 
-    result = subprocess.run(
-        [
-            sys.executable,
-            SCRIPT,
-            "train",
-            "--disable-checkpoint",
-            "--experiment-name",
-            "cli-test-name",
-            f"log_root={tmp_path}",
-            f"train.csv_file={data_csv}",
-            f"train.root_dir={data_root}",
-            f"validation.csv_file={data_csv}",
-            f"validation.root_dir={data_root}",
-            "train.fast_dev_run=true",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "--config-name",
+                "dinov3",
+                "train",
+                "--disable-checkpoint",
+                "--experiment-name",
+                "cli-test-name",
+                f"model.name={dinov3_encoder}",
+                f"log_root={tmp_path}",
+                f"train.csv_file={data_csv}",
+                f"train.root_dir={data_root}",
+                f"validation.csv_file={data_csv}",
+                f"validation.root_dir={data_root}",
+                "train.fast_dev_run=true",
+            ]
+        )
 
-    assert result.returncode == 0
+    assert exc.value.code == 0
     assert (tmp_path / "cli-test-name").is_dir()

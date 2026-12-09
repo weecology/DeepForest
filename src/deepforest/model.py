@@ -175,9 +175,14 @@ class CropModel(LightningModule, PyTorchModelHubMixin):
         self.label_dict = checkpoint["label_dict"]
         self.numeric_to_label_dict = {v: k for k, v in self.label_dict.items()}
         num_classes = len(self.label_dict)
-        self.create_model(num_classes)
+        self.create_model(num_classes, pretrained=False)
 
-    def create_model(self, num_classes: int, architecture: str | None = None):
+    def create_model(
+        self,
+        num_classes: int,
+        architecture: str | None = None,
+        pretrained: bool = True,
+    ):
         """Create classification backbone and metrics for ``num_classes``.
 
         Args:
@@ -185,6 +190,7 @@ class CropModel(LightningModule, PyTorchModelHubMixin):
             architecture: Backbone name (e.g. ``"resnet18"``, ``"resnet50"``).
                 Falls back to ``self.config["cropmodel"]["architecture"]``
                 then ``"resnet50"``.
+            pretrained: Whether to load ImageNet-pretrained backbone weights.
         """
         if architecture is None:
             architecture = self.config["cropmodel"].get("architecture", "resnet50")
@@ -213,6 +219,7 @@ class CropModel(LightningModule, PyTorchModelHubMixin):
         self.model = create_crop_backbone(
             architecture=architecture,
             num_classes=num_classes,
+            pretrained=pretrained,
         )
 
     def create_trainer(self, **kwargs):
