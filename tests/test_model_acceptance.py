@@ -21,7 +21,7 @@ from deepforest.visualize import plot_results
 
 pytestmark = pytest.mark.integration
 
-ALL_ARCHITECTURES = ["retinanet", "automodel"]
+ALL_ARCHITECTURES = ["retinanet", "retinanet_dinov3", "automodel"]
 
 
 @pytest.fixture()
@@ -62,7 +62,7 @@ def sample_point_prediction(pretrained_point_model, tmp_path_factory):
 
 @pytest.fixture()
 def trainable_m(pretrained_tree_model, tmp_path):
-    """Fresh in-memory copy of the pretrained tree weights for tests that fit it."""
+    """Copy of pretrained tree weights for tests that involve fitting."""
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
     return main.deepforest(
@@ -578,15 +578,16 @@ class TestTreeTrainAndHubAcceptance:
         assert not boxes.empty
 
     @pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
-    def test_empty_model_labels_single(self, architecture, tmp_path):
+    def test_empty_model_labels_single(self, architecture, dinov3_encoder, tmp_path):
         """Verify that we can set up a single class model from scratch with custom labels."""
         labels = {"Test": 0}
+        model_name = dinov3_encoder if architecture == "retinanet_dinov3" else None
         m = main.deepforest(
             config_args={
                 "architecture": architecture,
                 "num_classes": 1,
                 "label_dict": labels,
-                "model": {"name": None},
+                "model": {"name": model_name},
                 "log_root": str(tmp_path),
             }
         )
@@ -595,15 +596,16 @@ class TestTreeTrainAndHubAcceptance:
         assert m.label_dict == labels
 
     @pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
-    def test_empty_model_labels_multi(self, architecture, tmp_path):
+    def test_empty_model_labels_multi(self, architecture, dinov3_encoder, tmp_path):
         """Verify that we can set up a multi-class model from scratch with custom labels."""
         labels = {"Test": 0, "Test_2": 1}
+        model_name = dinov3_encoder if architecture == "retinanet_dinov3" else None
         m = main.deepforest(
             config_args={
                 "architecture": architecture,
                 "num_classes": 2,
                 "label_dict": labels,
-                "model": {"name": None},
+                "model": {"name": model_name},
                 "log_root": str(tmp_path),
             }
         )

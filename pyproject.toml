@@ -145,7 +145,7 @@ testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-addopts = "-v --tb=short -n auto --maxprocesses=4 --dist loadscope -m 'not integration'"
+addopts = "-v --tb=short"
 tmp_path_retention_policy = "failed"
 filterwarnings = [
     "ignore::pytorch_lightning.utilities.warnings.PossibleUserWarning"
