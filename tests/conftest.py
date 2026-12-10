@@ -43,16 +43,17 @@ def ROOT():
     return _ROOT
 
 
-@pytest.fixture(scope="session")
-def two_class_m(tmp_path_factory):
+@pytest.fixture()
+def two_class_m(tmp_path):
     csv_file = get_data("testfile_multi.csv")
     root_dir = os.path.dirname(csv_file)
     return main.deepforest(
+        model=DummyBoxModel(num_classes=2, label_dict={"Alive": 0, "Dead": 1}),
         config_args={
             "num_classes": 2,
             "label_dict": {"Alive": 0, "Dead": 1},
             "batch_size": 2,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path / "logs"),
             "train": {
                 "csv_file": csv_file,
                 "root_dir": root_dir,
@@ -63,7 +64,7 @@ def two_class_m(tmp_path_factory):
                 "root_dir": root_dir,
                 "val_accuracy_interval": 1,
             },
-        }
+        },
     )
 
 

@@ -37,6 +37,17 @@ def test_default_config_schema():
     assert isinstance(config, type(base))
 
 
+def test_config_main_dictconfig(dummy_box_model):
+    base = OmegaConf.structured(schema.Config)
+    m = main.deepforest(model=dummy_box_model, config=base)
+    assert m.config.model.name == "weecology/deepforest-tree"
+
+
+def test_config_main_empty_config(dummy_box_model):
+    m = main.deepforest(model=dummy_box_model, config=None)
+    assert m.config.model.name == "weecology/deepforest-tree"
+
+
 def test_custom_config_file(tmp_path, tiny_retinanet):
     # Verify that we can use a custom config file which overrides the default
     config = {

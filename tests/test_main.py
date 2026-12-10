@@ -1,37 +1,24 @@
-# test main
-import os
-import glob
-import pytest
-import pandas as pd
-import numpy as np
-import cv2
-import shutil
-import torch
-import tempfile
-import copy
-import importlib.util
+# Unit and plumbing tests for deepforest.main
 import math
-
-from deepforest import main, get_data, model
-from deepforest.utilities import read_file, format_geometry
-from deepforest.datasets import prediction
-from deepforest.visualize import plot_results
-from deepforest.metrics import RecallPrecision
-
-from pytorch_lightning import Trainer
-from pytorch_lightning.callbacks import Callback
-from pytorch_lightning.loggers import TensorBoardLogger
-from torch.utils.data import DataLoader
-
-import geopandas as gpd
-import rasterio as rio
-from PIL import Image
-import shapely
-
-from unittest.mock import Mock
+import os
+import shutil
 import unittest.mock as mock
 
-pytestmark = pytest.mark.integration
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import pytest
+import shapely
+import torch
+from PIL import Image
+from pytorch_lightning import Trainer
+from pytorch_lightning.callbacks import Callback
+
+from deepforest import get_data, main, model
+from deepforest.datasets import prediction
+from deepforest.metrics import RecallPrecision
+from deepforest.models.retinanet import RetinaNetHub
+from deepforest.utilities import format_geometry
 
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
@@ -63,105 +50,16 @@ def small_m(dummy_box_model, tmp_path):
 
 
 @pytest.fixture()
-def trainable_m(pretrained_tree_model, tmp_path):
-    """Fresh in-memory copy of the pretrained tree weights for tests that fit it."""
-    csv_file = get_data("example.csv")
-    root_dir = os.path.dirname(csv_file)
-    return main.deepforest(
-        model=copy.deepcopy(pretrained_tree_model),
-        config_args={
-            "batch_size": 2,
-            "workers": 0,
-            "log_root": str(tmp_path / "logs"),
-            "train": {
-                "csv_file": csv_file,
-                "root_dir": root_dir,
-                "fast_dev_run": True,
-                "epochs": 2,
-            },
-            "validation": {
-                "csv_file": csv_file,
-                "root_dir": root_dir,
-                "val_accuracy_interval": 1,
-            },
-        },
-    )
-
-
-# A random-initialized lightweight RetinaNet that emits no detections at default score_thresh
-@pytest.fixture()
 def m_without_release(small_m):
     return small_m
 
 
 @pytest.fixture()
 def path():
-    return get_data(path='OSBS_029.tif')
+    return get_data(path="OSBS_029.tif")
 
 
-@pytest.fixture()
-def big_file(tmp_path):
-    csv_file = get_data("OSBS_029.csv")
-    df = pd.read_csv(csv_file)
-
-    big_frame = []
-    for x in range(3):
-        img = Image.open("{}/{}".format(os.path.dirname(csv_file),
-                                        df.image_path.unique()[0]))
-        cv2.imwrite(str(tmp_path.joinpath("{}.png".format(x))), np.array(img))
-        new_df = df.copy()
-        new_df.image_path = "{}.png".format(x)
-        big_frame.append(new_df)
-
-    big_frame = pd.concat(big_frame)
-    big_frame.to_csv(tmp_path / "annotations.csv")
-
-    return str(tmp_path / "annotations.csv")
-
-def state_dicts_equal(model_a, model_b):
-    state_dict_a = model_a.state_dict()
-    state_dict_b = model_b.state_dict()
-
-    assert state_dict_a.keys() == state_dict_b.keys(), "State dict keys do not match"
-
-    for key in state_dict_a:
-        tensor_a = state_dict_a[key]
-        tensor_b = state_dict_b[key]
-
-        assert torch.equal(tensor_a, tensor_b), f"Mismatch found in key: {key}"
-
-    return True
-
-
-def test_m_has_tree_model_loaded(m):
-    boxes = m.predict_image(path=get_data("OSBS_029.tif"))
-    assert not boxes.empty
-
-def test_tensorboard_logger(trainable_m, tmp_path):
-    # Check if TensorBoard is installed
-    if importlib.util.find_spec("tensorboard"):
-        # Create model trainer and fit model
-        annotations_file = get_data("testfile_deepforest.csv")
-        logger = TensorBoardLogger(save_dir=tmp_path)
-        trainable_m.config.train.csv_file = annotations_file
-        trainable_m.config.train.root_dir = os.path.dirname(annotations_file)
-        trainable_m.config.train.fast_dev_run = False
-        trainable_m.config.validation.csv_file = annotations_file
-        trainable_m.config.validation.root_dir = os.path.dirname(annotations_file)
-        trainable_m.config.validation.val_accuracy_interval = 1
-        trainable_m.config.train.epochs = 1
-        trainable_m.config.log_root = str(tmp_path)
-
-        trainable_m.create_trainer(logger=logger, limit_train_batches=1, limit_val_batches=1)
-        trainable_m.trainer.fit(trainable_m)
-
-        assert trainable_m.trainer.logged_metrics["box_precision"]
-        assert trainable_m.trainer.logged_metrics["box_recall"]
-    else:
-        print("TensorBoard is not installed. Skipping test_tensorboard_logger.")
-
-
-def test_create_trainer_uses_runtime_config(monkeypatch):
+def test_create_trainer_uses_runtime_config(dummy_box_model, monkeypatch):
     captured_kwargs = {}
 
     class FakeTrainer:
@@ -171,11 +69,11 @@ def test_create_trainer_uses_runtime_config(monkeypatch):
     monkeypatch.setattr(main.pl, "Trainer", FakeTrainer)
 
     m = main.deepforest(
+        model=dummy_box_model,
         config_args={
-            "model": {"name": None},
             "num_classes": 1,
             "label_dict": {"Tree": 0},
-        }
+        },
     )
 
     m.config.devices = 2
@@ -197,37 +95,35 @@ def test_create_trainer_uses_runtime_config(monkeypatch):
     assert captured_kwargs["use_distributed_sampler"] is True
 
 
-def test_load_model(small_m):
-    imgpath = get_data("OSBS_029.png")
-    small_m.load_model("ethanwhite/df-test")
-    boxes = small_m.predict_image(path=imgpath)
-    assert not boxes.empty
-
-
 def test_train_empty_train_csv(small_m, tmp_path):
-    empty_csv = pd.DataFrame({
-        "image_path": ["OSBS_029.png", "OSBS_029.tif"],
-        "xmin": [0, 10],
-        "xmax": [0, 20],
-        "ymin": [0, 20],
-        "ymax": [0, 30],
-        "label": ["Tree", "Tree"]
-    })
+    empty_csv = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.png", "OSBS_029.tif"],
+            "xmin": [0, 10],
+            "xmax": [0, 20],
+            "ymin": [0, 20],
+            "ymax": [0, 30],
+            "label": ["Tree", "Tree"],
+        }
+    )
     empty_csv.to_csv(tmp_path / "empty.csv")
     small_m.config.train.csv_file = str(tmp_path / "empty.csv")
     small_m.config.batch_size = 2
     small_m.create_trainer(fast_dev_run=True)
     small_m.trainer.fit(small_m)
 
+
 def test_train_with_empty_validation_csv(small_m, tmp_path):
-    empty_csv = pd.DataFrame({
-        "image_path": ["OSBS_029.png", "OSBS_029.tif"],
-        "xmin": [0, 10],
-        "xmax": [0, 20],
-        "ymin": [0, 20],
-        "ymax": [0, 30],
-        "label": ["Tree", "Tree"]
-    })
+    empty_csv = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.png", "OSBS_029.tif"],
+            "xmin": [0, 10],
+            "xmax": [0, 20],
+            "ymin": [0, 20],
+            "ymax": [0, 30],
+            "label": ["Tree", "Tree"],
+        }
+    )
     empty_csv.to_csv(tmp_path / "empty.csv")
     small_m.config.train.csv_file = str(tmp_path / "empty.csv")
     small_m.config.validation.csv_file = str(tmp_path / "empty.csv")
@@ -237,42 +133,31 @@ def test_train_with_empty_validation_csv(small_m, tmp_path):
     small_m.trainer.validate(small_m)
 
 
-def test_validation_step(m):
-    val_dataloader = m.val_dataloader()
+def test_validation_step(small_m):
+    val_dataloader = small_m.val_dataloader()
     batch = next(iter(val_dataloader))
-    m.predictions = []
-    m.targets = {}
-    with mock.patch.object(m, 'log') as _:
-        val_loss = m.validation_step(batch, 0)
+    small_m.predictions = []
+    small_m.targets = {}
+    with mock.patch.object(small_m, "log") as _:
+        val_loss = small_m.validation_step(batch, 0)
     assert val_loss != 0
 
+
 def test_validation_step_empty(m_without_release):
-    """If the model returns an empty prediction, the metrics should not fail"""
+    """If the model returns an empty prediction, the metrics should not fail."""
     m = m_without_release
     m.config.validation["csv_file"] = get_data("example.csv")
     m.config.validation["root_dir"] = os.path.dirname(get_data("example.csv"))
     m.create_trainer()
-
     val_dataloader = m.val_dataloader()
     batch = next(iter(val_dataloader))
     m.predictions = []
     m.targets = {}
-    with mock.patch.object(m, 'log') as _:
+    with mock.patch.object(m, "log") as _:
         _ = m.validation_step(batch, 0)
     assert m.iou_metric.compute()["iou"] == 0
 
-def test_validate(m):
-    m.trainer = None
-    # Turn off trainer to test copying on some linux devices.
-    before = copy.deepcopy(m)
-    m.create_trainer()
-    m.trainer.validate(m)
-    # assert no weights have changed
-    for p1, p2 in zip(before.named_parameters(), m.named_parameters()):
-        assert p1[1].ne(p2[1]).sum() == 0
 
-
-# Test train with each architecture and available accelerators:
 @pytest.mark.parametrize(
     "architecture, accelerator",
     [
@@ -304,7 +189,9 @@ def test_train_single(tmp_path, tiny_retinanet, tiny_detr, architecture, acceler
             },
         }
     )
-    m.create_trainer(limit_train_batches=1, limit_val_batches=0, num_sanity_val_steps=0)
+    m.create_trainer(
+        limit_train_batches=1, limit_val_batches=0, num_sanity_val_steps=0
+    )
     m.trainer.fit(m)
 
 
@@ -315,119 +202,78 @@ def test_train_preload_images(small_m):
 
 
 def test_train_geometry_column(small_m, tmp_path):
-    """Test that training works with a geometry column from a shapefile"""
-
-    # Get the source data
-    df = read_file(get_data("OSBS_029.csv"))
-    df["label"] = "Tree"
-
-    # Create geodataframe with box geometries
-    gdf = gpd.GeoDataFrame(
+    """Test training with a shapefile that has a geometry column."""
+    df = pd.read_csv(get_data("OSBS_029.csv"))
+    df = gpd.GeoDataFrame(
         df,
         geometry=[
             shapely.geometry.box(xmin, ymin, xmax, ymax)
             for xmin, ymin, xmax, ymax in zip(df.xmin, df.ymin, df.xmax, df.ymax)
-        ])
+        ],
+    )
+    df.to_file(tmp_path / "OSBS_029.shp")
 
-    # Add image path
-    gdf["image_path"] = "OSBS_029.tif"
+    small_m.config.train.csv_file = str(tmp_path / "OSBS_029.shp")
+    small_m.config.train.root_dir = os.path.dirname(get_data("OSBS_029.tif"))
+    small_m.create_trainer(fast_dev_run=True)
+    small_m.trainer.fit(small_m)
 
-    gdf = gdf[["label", "geometry", "image_path"]]
-
-    # Save to temporary shapefile with only a geometry and label column
-    temp_shp = tmp_path / "temp_trees.shp"
-    gdf.to_file(temp_shp)
-
-    # Read shapefile using utilities
-    df = read_file(str(temp_shp), root_dir=os.path.dirname(get_data("OSBS_029.tif")))
+    df = df.drop(columns=["xmin", "ymin", "xmax", "ymax"])
     df.to_csv(tmp_path / "OSBS_029.csv", index=False)
 
-    # Train model
     small_m.config.train.csv_file = str(tmp_path / "OSBS_029.csv")
     small_m.config.train.root_dir = os.path.dirname(get_data("OSBS_029.tif"))
     small_m.create_trainer(fast_dev_run=True)
     small_m.trainer.fit(small_m)
 
+
 def test_train_multi(two_class_m):
     two_class_m.create_trainer(fast_dev_run=True)
     two_class_m.trainer.fit(two_class_m)
 
-def test_model_multi_from_single(tmp_path):
+
+def test_model_multi_from_single(tiny_retinanet, tmp_path):
     # Check we can go from a single-class model to multi
-    labels = {
-        "Alive": 0,
-        "Dead": 1
-    }
-    # Explicitly load a single-class tree model
-    m = main.deepforest(config_args={"architecture": "retinanet",
-                         "num_classes": 2,
-                         "model": {"name": "weecology/deepforest-tree"},
-                         "label_dict": labels,
-                         "log_root": str(tmp_path)
-                        })
+    labels = {"Alive": 0, "Dead": 1}
+    m = main.deepforest(
+        config_args={
+            "architecture": "retinanet",
+            "num_classes": 2,
+            "model": {"name": tiny_retinanet},
+            "label_dict": labels,
+            "log_root": str(tmp_path),
+        }
+    )
 
-    # Check model shape is correct:
     assert m.model.num_classes == 2
-
-    # Check our label dict was not overriden
     assert m.label_dict == labels
+
 
 def test_model_single_from_multi(tmp_path):
     # Check we can go from a multi-class model to a single-class.
-    labels = {
-        "Test": 0,
-    }
-    m = main.deepforest(config_args={"architecture": "retinanet",
-                                     "num_classes": 1,
-                                    "label_dict": labels,
-                                    "model": {"name": "weecology/everglades-bird-species-detector"},
-                                    "log_root": str(tmp_path)
-                                    })
+    multi_dir = tmp_path / "multi-retinanet"
+    RetinaNetHub(
+        num_classes=2,
+        label_dict={"Alive": 0, "Dead": 1},
+        score_thresh=0.1,
+        min_size=128,
+        max_size=256,
+    ).save_pretrained(multi_dir)
 
-    # Check model shape is correct:
+    labels = {"Test": 0}
+    m = main.deepforest(
+        config_args={
+            "architecture": "retinanet",
+            "num_classes": 1,
+            "label_dict": labels,
+            "model": {"name": str(multi_dir)},
+            "log_root": str(tmp_path / "logs"),
+        }
+    )
+
     assert m.model.num_classes == 1
-
-    # Check label dict is as expected
     assert m.label_dict == labels
 
-@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
-def test_empty_model_labels_single(architecture, tmp_path):
-    # Verify that we can set up a single class model from scratch with custom labels
-    labels = {
-        "Test": 0,
-    }
-    m = main.deepforest(config_args={"architecture": architecture,
-                                     "num_classes": 1,
-                                    "label_dict": labels,
-                                    "model": {"name": None},
-                                    "log_root": str(tmp_path)
-                                    })
-
-    # Check model shape is correct:
-    assert m.model.num_classes == 1
-
-    # Check label dict is as expected
-    assert m.label_dict == labels
-
-@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
-def test_empty_model_labels_multi(architecture, tmp_path):
-    # Verify that we can set up a multi-class model from scratch with custom labels
-    labels = {
-        "Test": 0,
-        "Test_2": 1,
-    }
-    m = main.deepforest(config_args={"architecture": architecture,
-                                     "num_classes": 2,
-                                    "label_dict": labels,
-                                    "model": {"name": None},
-                                    "log_root": str(tmp_path)
-                                    })
-
-    # Check model shape is correct:
-    assert m.model.num_classes == 2
-
-    # Check label dict is as expected
-    assert m.label_dict == labels
 
 def test_train_no_validation(small_m):
     small_m.config.train.fast_dev_run = False
@@ -437,139 +283,46 @@ def test_train_no_validation(small_m):
     small_m.trainer.fit(small_m)
 
 
-def test_predict_image_empty(m):
-    image = np.random.random((400, 400, 3)).astype("float32")
-    prediction = m.predict_image(image=image)
-
-    assert prediction is None
-
-
-def test_predict_image_fromfile(m):
-    path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
-    prediction = m.predict_image(path=path)
-
-    assert isinstance(prediction, pd.DataFrame)
-    assert set(prediction.columns) == {
-        "xmin", "ymin", "xmax", "ymax", "label", "score", "image_path", "geometry"
-    }
-    assert not prediction.empty
-
-
-def test_predict_image_fromarray(m):
-    image_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
-
-    # assert error of dtype
-    with pytest.raises(TypeError):
-        image = Image.open(image_path)
-        prediction = m.predict_image(image=image)
-
-    image = np.array(Image.open(image_path).convert("RGB"))
-    with pytest.warns(UserWarning, match="Image type is uint8, transforming to float32"):
-        prediction = m.predict_image(image=image)
-
-    assert isinstance(prediction, pd.DataFrame)
-    assert set(prediction.columns) == {"xmin", "ymin", "xmax", "ymax", "label", "score", "geometry"}
-    assert not hasattr(prediction, 'root_dir')
-
-def test_predict_big_file(m, big_file):
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-    df = m.predict_file(csv_file=big_file,
-                        root_dir=os.path.dirname(big_file))
-    assert set(df.columns) == {
-        'label', 'score', 'image_path', 'geometry', "xmin", "ymin", "xmax", "ymax"
-    }
-
-def test_predict_small_file(m):
-    csv_file = get_data("OSBS_029.csv")
-    df = m.predict_file(csv_file, root_dir=os.path.dirname(csv_file))
-    assert set(df.columns) == {
-        'label', 'score', 'image_path', 'geometry', "xmin", "ymin", "xmax", "ymax"
-    }
-
 @pytest.mark.parametrize("batch_size", [1, 2])
-def test_predict_dataloader(m, batch_size, path):
-    m.config.batch_size = batch_size
+def test_predict_dataloader(small_m, batch_size, path):
+    small_m.config.batch_size = batch_size
     tile = np.array(Image.open(path))
-    ds = prediction.SingleImage(image=tile, path=path, patch_overlap=0.1, patch_size=100)
-    dl = m.predict_dataloader(ds)
+    ds = prediction.SingleImage(
+        image=tile, path=path, patch_overlap=0.1, patch_size=100
+    )
+    dl = small_m.predict_dataloader(ds)
     batch = next(iter(dl))
     assert len(batch) == batch_size
+
 
 def test_predict_tile_empty(m_without_release, path):
     m = m_without_release
     predictions = m.predict_tile(path=path, patch_size=300, patch_overlap=0)
     assert predictions is None
 
-@pytest.mark.parametrize("dataloader_strategy", ["single", "window", "batch"])
-def test_predict_tile(m, path, dataloader_strategy):
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
 
-    if dataloader_strategy == "single":
-        image_path = path
-    elif dataloader_strategy == "window":
-        image_path = get_data("test_tiled.tif")
-    else:
-        image_path = [path]
-
-    prediction = m.predict_tile(path=image_path,
-                                patch_size=300,
-                                dataloader_strategy=dataloader_strategy,
-                                patch_overlap=0)
-
-    assert isinstance(prediction, pd.DataFrame)
-    assert set(prediction.columns) == {
-        "xmin", "ymin", "xmax", "ymax", "label", "score", "image_path", "geometry"
-    }
-    assert not prediction.empty
-
-    # Assert there are predictions in each corner of the image
-    assert prediction.xmin.min() < 50
-    assert prediction.xmin.max() > 350
-    assert prediction.ymin.min() < 50
-    assert prediction.ymin.max() > 350
-
-    plot_results(prediction, show=False)
-
-
-def test_predict_tile_projected(m, path):
-    """project=True should return predictions projected into the raster's CRS."""
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-
-    prediction = m.predict_tile(path=path, patch_size=300, patch_overlap=0, project=True)
-
-    assert isinstance(prediction, gpd.GeoDataFrame)
-    assert prediction.crs is not None
-
-    with rio.open(path) as src:
-        assert prediction.crs == src.crs
-        raster_bounds = shapely.geometry.box(*src.bounds)
-
-    # Projected geometries should land within the raster's real-world bounds,
-    # not the 0-400 pixel range of the source image.
-    assert prediction.geometry.intersects(raster_bounds).all()
-
-
-def test_predict_tile_projected_requires_path(m):
+def test_predict_tile_projected_requires_path(small_m):
     """project=True on an in-memory image array has no CRS to project into."""
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
+    small_m.model.score_thresh = 0.0
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
 
     image = np.array(Image.open(get_data("OSBS_029.png")))
     with pytest.raises(ValueError, match="project=True requires a file path"):
-        m.predict_tile(image=image, patch_size=300, patch_overlap=0, project=True)
+        small_m.predict_tile(image=image, patch_size=300, patch_overlap=0, project=True)
 
 
-def test_predict_tile_projected_requires_georeferenced_raster(m):
+def test_predict_tile_projected_requires_georeferenced_raster(small_m):
     """project=True on a raster without a CRS should fail informatively."""
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
+    small_m.model.score_thresh = 0.0
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
 
     unprojected_path = get_data("OSBS_029.png")
     with pytest.raises(ValueError, match="no CRS"):
-        m.predict_tile(path=unprojected_path, patch_size=300, patch_overlap=0, project=True)
+        small_m.predict_tile(
+            path=unprojected_path, patch_size=300, patch_overlap=0, project=True
+        )
 
 
 @pytest.fixture()
@@ -584,23 +337,25 @@ def batch_with_empty_image():
     }
 
 
-def test_predict_step_skips_empty_images(m, batch_with_empty_image):
-    m.config.skip_empty = True
-    results = m.predict_step(batch_with_empty_image, 0)
+def test_predict_step_skips_empty_images(small_m, batch_with_empty_image):
+    small_m.model.score_thresh = 0.0
+    small_m.config.skip_empty = True
+    results = small_m.predict_step(batch_with_empty_image, 0)
 
     # Expect one result dataframe for the real image.
     assert len(results) == 1
 
 
-def test_predict_step_keeps_empty_images_when_disabled(m, batch_with_empty_image):
-    m.config.skip_empty = False
-    results = m.predict_step(batch_with_empty_image, 0)
+def test_predict_step_keeps_empty_images_when_disabled(small_m, batch_with_empty_image):
+    small_m.model.score_thresh = 0.0
+    small_m.config.skip_empty = False
+    results = small_m.predict_step(batch_with_empty_image, 0)
 
     assert len(results) == len(batch_with_empty_image["images"])
 
 
-def test_predict_step_all_empty_returns_empty(m):
-    m.config.skip_empty = True
+def test_predict_step_all_empty_returns_empty(small_m):
+    small_m.config.skip_empty = True
     batch = {
         "images": [torch.zeros(3, 100, 100), torch.ones(3, 100, 100)],
         "metadata": [
@@ -609,54 +364,10 @@ def test_predict_step_all_empty_returns_empty(m):
         ],
     }
 
-    # Every image is empty, we also shouldn't crash
-    assert m.predict_step(batch, 0) == []
+    assert small_m.predict_step(batch, 0) == []
 
 
-# Add predict_tile for serial single dataloader strategy
-def test_predict_tile_serial_single(m):
-    path1 = get_data("OSBS_029.png")
-    path2 = get_data("SOAP_031.png")
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-    prediction = m.predict_tile(path=[path1, path2], patch_size=300, patch_overlap=0, dataloader_strategy="batch")
-    assert prediction.image_path.unique().tolist() == [os.path.basename(path1), os.path.basename(path2)]
-
-    # view the predictions of each image
-    prediction_1 = prediction[prediction.image_path == os.path.basename(path1)]
-    prediction_1.root_dir = os.path.dirname(path1)
-    prediction_2 = prediction[prediction.image_path == os.path.basename(path2)]
-    prediction_2.root_dir = os.path.dirname(path2)
-
-    plot_results(prediction_1, show=False)
-    plot_results(prediction_2, show=False)
-
-
-def test_predict_tile_batch_uses_global_image_indices(m, tmp_path):
-    """Batch strategy must assign image_path using global dataset indices, not batch position.
-    """
-    source = get_data("OSBS_029.png")
-    num_images = 3
-    paths = []
-    for i in range(num_images):
-        dest = tmp_path / f"image_{i}.png"
-        shutil.copy(source, dest)
-        paths.append(str(dest))
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-    prediction = m.predict_tile(
-        path=paths,
-        patch_size=400,
-        patch_overlap=0,
-        dataloader_strategy="batch",
-    )
-    unique_paths = prediction.image_path.unique().tolist()
-    assert len(unique_paths) == num_images
-    expected_basenames = sorted(os.path.basename(p) for p in paths)
-    assert sorted(unique_paths) == expected_basenames
-
-
-def test_predict_step_assigns_metadata_in_order(m, monkeypatch):
+def test_predict_step_assigns_metadata_in_order(small_m, monkeypatch):
     """predict_step must zip each prediction to its own metadata so image_path
     and window offsets stay correctly associated across a multi-image batch."""
     metadata = [
@@ -679,56 +390,14 @@ def test_predict_step_assigns_metadata_in_order(m, monkeypatch):
             for _ in images
         ]
 
-    monkeypatch.setattr(m.model, "forward", fake_forward)
+    monkeypatch.setattr(small_m.model, "forward", fake_forward)
 
-    results = m.predict_step(batch, 0)
+    results = small_m.predict_step(batch, 0)
     assert len(results) == len(metadata)
     for frame, meta in zip(results, metadata):
         assert (frame["image_path"] == meta["image_path"]).all()
         assert (frame["window_xmin"] == meta["window_bounds"][0]).all()
         assert (frame["window_ymin"] == meta["window_bounds"][1]).all()
-
-
-# test equivalence for within and out of memory dataset strategies
-def test_predict_tile_equivalence(m):
-    path = get_data("test_tiled.tif")
-    in_memory_prediction = m.predict_tile(path=path, patch_size=300, patch_overlap=0, dataloader_strategy="single")
-    not_in_memory_prediction = m.predict_tile(path=path, patch_size=300, patch_overlap=0, dataloader_strategy="window")
-
-    # Assert same number of predictions
-    assert len(in_memory_prediction) == len(not_in_memory_prediction)
-
-def test_predict_tile_from_array(m, path):
-    image = np.array(Image.open(path))
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-    prediction = m.predict_tile(image=image, patch_size=300)
-
-    assert not prediction.empty
-
-def test_evaluate(m):
-    csv_file = get_data("OSBS_029.csv")
-    df = pd.read_csv(csv_file)
-    results = m.evaluate(csv_file)
-
-    # Metrics are sane
-    assert np.round(results["box_precision"], 2) > 0.5
-    assert np.round(results["box_recall"], 2) > 0.5
-
-    # Class names are correct
-    assert len(results["results"].predicted_label.dropna().unique()) == 1
-    assert results["results"].predicted_label.dropna().unique()[0] == "Tree"
-    assert results["predictions"].shape[0] > 0
-    assert results["predictions"].label.dropna().unique()[0] == "Tree"
-
-    # Image path matches the CSV
-    assert "image_path" in results["results"].columns
-    assert results["results"]["image_path"].notna().all()
-    expected_images = df["image_path"].unique()
-    assert all(im in expected_images for im in results["results"]["image_path"].unique())
-
-    # Check we have match results for every ground truth box
-    assert results["results"].shape[0] == df.shape[0]
 
 
 def test_train_callbacks(small_m):
@@ -737,43 +406,26 @@ def test_train_callbacks(small_m):
     train_ds = small_m.load_dataset(csv_file, root_dir=root_dir)
 
     class MyPrintingCallback(Callback):
-
         def on_init_start(self, trainer):
-            print('Starting to init trainer!')
+            print("Starting to init trainer!")
 
         def on_init_end(self, trainer):
-            print('trainer is init now')
+            print("trainer is init now")
 
         def on_train_end(self, trainer, pl_module):
-            print('do something when training ends')
+            print("do something when training ends")
 
     trainer = Trainer(callbacks=[MyPrintingCallback()])
     trainer = Trainer(fast_dev_run=True)
     trainer.fit(small_m, train_ds)
 
-def test_over_score_thresh(m):
-    """A user might want to change the config after model training and update the score thresh"""
-    img = get_data("OSBS_029.png")
-    original_score_thresh = m.model.score_thresh
-    high_thresh = 0.6
-    m.model.score_thresh = high_thresh
-
-    # trigger update
-    boxes = m.predict_image(path=img)
-
-    assert all(boxes.score > high_thresh)
-    assert m.model.score_thresh == high_thresh
-    assert not m.model.score_thresh == original_score_thresh
 
 def test_logged_metrics(small_m, tmp_path):
     """Test that all expected metrics are logged during training."""
-
-    # Create an empty frame using an existing test image
     ground_df = pd.read_csv(get_data("example.csv"))
     empty_frame = ground_df.iloc[0:1].copy()
     empty_frame.loc[:, ["xmin", "ymin", "xmax", "ymax"]] = 0
     empty_frame.loc[:, "image_path"] = "OSBS_029.png"
-    # Place empty frame first so it's processed in fast_dev_run mode
     validation_df = pd.concat([empty_frame, ground_df])
     validation_df.to_csv(tmp_path / "validation.csv", index=False)
 
@@ -783,45 +435,50 @@ def test_logged_metrics(small_m, tmp_path):
 
     logged = small_m.trainer.logged_metrics
 
-    # Torchmetrics + training metrics
     metrics = [
-        'train_loss_step',
-        'train_classification_step', # RetinaNet specific
-        'train_bbox_regression_step', # RetinaNet specific
-        'val_loss',
-        'val_classification',
-        'val_bbox_regression',
-        'iou',
-        'map',
-        'map_50',
-        'map_75',
-        'box_precision',
-        'box_recall',
-        'empty_frame_accuracy'
+        "train_loss_step",
+        "train_classification_step",
+        "train_bbox_regression_step",
+        "val_loss",
+        "val_classification",
+        "val_bbox_regression",
+        "iou",
+        "map",
+        "map_50",
+        "map_75",
+        "box_precision",
+        "box_recall",
+        "empty_frame_accuracy",
     ]
     for metric in metrics:
         assert metric in logged, f"Expected metric '{metric}' not found in logged metrics."
 
-def test_config_args(m):
-    assert not m.config.num_classes == 2
 
-    m = main.deepforest(config_args={"num_classes": 2,
-                                    "label_dict": {
-                                        "Alive": 0,
-                                        "Dead": 1
-                                    }})
+def test_config_args(small_m, dummy_box_model, tmp_path):
+    assert not small_m.config.num_classes == 2
+
+    dummy_cls = type(dummy_box_model)
+    m = main.deepforest(
+        model=dummy_cls(num_classes=2, label_dict={"Alive": 0, "Dead": 1}),
+        config_args={
+            "num_classes": 2,
+            "label_dict": {"Alive": 0, "Dead": 1},
+            "log_root": str(tmp_path / "m"),
+        },
+    )
     assert m.config.num_classes == 2
 
-    # These call also be nested for train and val arguments
     assert not m.config.train.epochs == 7
 
-    m2 = main.deepforest(config_args={"train": {"epochs": 7}})
+    m2 = main.deepforest(
+        model=dummy_cls(),
+        config_args={"train": {"epochs": 7}, "log_root": str(tmp_path / "m2")},
+    )
     assert m2.config.train.epochs == 7
 
 
 @pytest.fixture()
 def existing_loader(small_m, tmp_path):
-    # Create dummy loader with a different batch size to assert, we'll need a few more images to assess
     train = pd.read_csv(small_m.config.train.csv_file)
     train2 = train.copy(deep=True)
     train3 = train.copy(deep=True)
@@ -829,44 +486,36 @@ def existing_loader(small_m, tmp_path):
     train3.image_path = train3.image_path + "3"
     pd.concat([train, train2, train3]).to_csv(tmp_path / "train.csv")
 
-    # Copy the new images to the temp dir
-    train.image_path.unique()
     image_path = train.image_path.unique()[0]
-    shutil.copyfile("{}/{}".format(small_m.config.train.root_dir, image_path),
-                    tmp_path / "{}".format(image_path))
-    shutil.copyfile("{}/{}".format(small_m.config.train.root_dir, image_path),
-                    tmp_path / "{}".format(image_path + "2"))
-    shutil.copyfile("{}/{}".format(small_m.config.train.root_dir, image_path),
-                    tmp_path / "{}".format(image_path + "3"))
-    existing_loader = small_m.load_dataset(csv_file=str(tmp_path / "train.csv"),
-                                           root_dir=str(tmp_path),
-                                           batch_size=small_m.config.batch_size + 1)
-    return existing_loader
+    shutil.copyfile(
+        f"{small_m.config.train.root_dir}/{image_path}",
+        tmp_path / f"{image_path}",
+    )
+    shutil.copyfile(
+        f"{small_m.config.train.root_dir}/{image_path}",
+        tmp_path / f"{image_path}2",
+    )
+    shutil.copyfile(
+        f"{small_m.config.train.root_dir}/{image_path}",
+        tmp_path / f"{image_path}3",
+    )
+    return small_m.load_dataset(
+        csv_file=str(tmp_path / "train.csv"),
+        root_dir=str(tmp_path),
+        batch_size=small_m.config.batch_size + 1,
+    )
 
 
 def test_load_existing_train_dataloader(small_m, tmp_path, existing_loader):
-    """Allow the user to optionally create a dataloader outside
-    of the DeepForest class, ensure this works for train/val/predict
-    """
-    # Inspect original for comparison of batch size
-    small_m.config.train.csv_file = str(tmp_path / "train.csv")
-    small_m.config.train.root_dir = str(tmp_path)
-    batch = next(iter(small_m.train_dataloader()))
-    assert len(batch[0]) == small_m.config.batch_size
-
-    # Existing train dataloader
-    small_m.config.train.csv_file = str(tmp_path / "train.csv")
-    small_m.config.train.root_dir = str(tmp_path)
     small_m.existing_train_dataloader = existing_loader
-    small_m.create_trainer(fast_dev_run=True)
+    small_m.config.train.epochs = 1
+    small_m.create_trainer()
     small_m.trainer.fit(small_m)
     batch = next(iter(small_m.train_dataloader()))
     assert len(batch[0]) == small_m.config.batch_size + 1
 
 
 def test_existing_val_dataloader(small_m, tmp_path, existing_loader):
-    small_m.config.validation.csv_file = str(tmp_path / "train.csv")
-    small_m.config.validation.root_dir = str(tmp_path)
     small_m.existing_val_dataloader = existing_loader
     small_m.create_trainer()
     small_m.trainer.validate(small_m)
@@ -874,34 +523,35 @@ def test_existing_val_dataloader(small_m, tmp_path, existing_loader):
     assert len(batch[0]) == small_m.config.batch_size + 1
 
 
-def test_existing_predict_dataloader(m):
-    # Predict datasets yield only images
-    ds = prediction.TiledRaster(path=get_data("test_tiled.tif"),
-                             patch_overlap=0.1,
-                             patch_size=100)
-    existing_loader = m.predict_dataloader(ds)
-    batches = m.trainer.predict(m, existing_loader)
-    len(batches[0]) == m.config.batch_size + 1
+def test_existing_predict_dataloader(small_m):
+    ds = prediction.TiledRaster(
+        path=get_data("test_tiled.tif"), patch_overlap=0.1, patch_size=100
+    )
+    existing_loader = small_m.predict_dataloader(ds)
+    batches = small_m.trainer.predict(small_m, existing_loader)
+    assert len(batches) > 0
 
 
-# Test scheduler configuration directly without running a full training epoch
-@pytest.mark.parametrize("scheduler,expected",
-                         [("cosine", "CosineAnnealingLR"), ("lambdaLR", "LambdaLR"),
-                            ("stepLR", "StepLR"),
-                          ("multistepLR", "MultiStepLR"),
-                          ("reduceLROnPlateau", "ReduceLROnPlateau")])
+@pytest.mark.parametrize(
+    "scheduler,expected",
+    [
+        ("cosine", "CosineAnnealingLR"),
+        ("lambdaLR", "LambdaLR"),
+        ("stepLR", "StepLR"),
+        ("multistepLR", "MultiStepLR"),
+        ("reduceLROnPlateau", "ReduceLROnPlateau"),
+    ],
+)
 def test_configure_optimizers(scheduler, expected, dummy_box_model, tmp_path):
     scheduler_config = {
         "type": scheduler,
         "params": {
             "T_max": 10,
             "eta_min": 0.00001,
-            "lr_lambda": "0.95**epoch",  # For lambdaLR and multiplicativeLR
-            "step_size": 30,  # For stepLR
-            "gamma": 0.1,  # For stepLR, multistepLR, and exponentialLR
-            "milestones": [50, 100],  # For multistepLR
-
-            # ReduceLROnPlateau parameters (used if type is not explicitly mentioned)
+            "lr_lambda": "0.95**epoch",
+            "step_size": 30,
+            "gamma": 0.1,
+            "milestones": [50, 100],
             "mode": "min",
             "factor": 0.1,
             "patience": 10,
@@ -909,8 +559,8 @@ def test_configure_optimizers(scheduler, expected, dummy_box_model, tmp_path):
             "threshold_mode": "rel",
             "cooldown": 0,
             "min_lr": 0,
-            "eps": 1e-08
-        }
+            "eps": 1e-08,
+        },
     }
 
     annotations_file = get_data("testfile_deepforest.csv")
@@ -924,14 +574,10 @@ def test_configure_optimizers(scheduler, expected, dummy_box_model, tmp_path):
             "root_dir": root_dir,
             "fast_dev_run": False,
         },
-        "validation": {
-            "csv_file": annotations_file,
-            "root_dir": root_dir
-        },
-        "log_root": str(tmp_path)
+        "validation": {"csv_file": annotations_file, "root_dir": root_dir},
+        "log_root": str(tmp_path),
     }
 
-    # Initialize a lightweight model with the config arguments
     m = main.deepforest(model=dummy_box_model, config_args=config_args)
 
     opt_config = m.configure_optimizers()
@@ -940,422 +586,269 @@ def test_configure_optimizers(scheduler, expected, dummy_box_model, tmp_path):
     )
 
 
-@pytest.fixture()
-def crop_model():
-    cm = model.CropModel()
-    cm.create_model(num_classes=2)
-    return cm
-
-
-def test_predict_tile_with_crop_model(m, config):
-    path = get_data("SOAP_061.png")
-    patch_size = 400
-    patch_overlap = 0.05
-    iou_threshold = 0.15
-    # Set up the crop model
-    crop_model = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
-    crop_model.create_model(num_classes=2, pretrained=False)
-    crop_model.label_dict = {"Dead": 0, "Alive": 1}
-    crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-
-    # Call the predict_tile method with the crop_model
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-    result = m.predict_tile(path=path,
-                            patch_size=patch_size,
-                            patch_overlap=patch_overlap,
-                            iou_threshold=iou_threshold,
-                            crop_model=crop_model)
-
-    # Assert the result
-    assert isinstance(result, pd.DataFrame)
-    assert set(result.columns) == {
-        "xmin", "ymin", "xmax", "ymax", "label", "score", "cropmodel_label", "geometry",
-        "cropmodel_score", "image_path"
-    }
-
-    # Assert cropmodel_label is in the label_dict
-    labels = [x for x in crop_model.label_dict]
-    assert result.cropmodel_label.isin(labels).all()
-
-
 def test_predict_tile_with_crop_model_empty(m_without_release):
-    """If the model return is empty, the crop model should return an empty dataframe"""
-    path = get_data("SOAP_061.png")
+    """If the model return is empty, the crop model should return an empty dataframe."""
+    image_path = get_data("SOAP_061.png")
     m = m_without_release
 
-    # Set up the crop model
-    crop_model = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model.create_model(num_classes=2, pretrained=False)
     crop_model.label_dict = {"Dead": 0, "Alive": 1}
     crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
 
-    # Call the predict_tile method with the crop_model
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    result = m.predict_tile(path=path,
-                            patch_size=400,
-                            patch_overlap=0.05,
-                            iou_threshold=0.15,
-                            crop_model=crop_model)
+    result = m.predict_tile(
+        path=image_path,
+        patch_size=400,
+        patch_overlap=0.05,
+        iou_threshold=0.15,
+        crop_model=crop_model,
+    )
 
-
-    # Assert the result
     assert result is None or result.empty
-
-def test_predict_tile_with_multiple_crop_models(m, config):
-    path = get_data("SOAP_061.png")
-    patch_size = 400
-    patch_overlap = 0.05
-    iou_threshold = 0.15
-
-    # Create multiple crop models
-    cm1 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
-    cm1.create_model(num_classes=2, pretrained=False)
-    cm1.label_dict = {"Dead": 0, "Alive": 1}
-    cm1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-    cm2 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
-    cm2.create_model(num_classes=3, pretrained=False)
-    cm2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
-    cm2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
-    crop_model = [cm1, cm2]
-
-    # Call predict_tile with multiple crop models
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
-    result = m.predict_tile(path=path,
-                            patch_size=patch_size,
-                            patch_overlap=patch_overlap,
-                            iou_threshold=iou_threshold,
-                            crop_model=crop_model)
-
-    # Assert result type
-    assert isinstance(result, pd.DataFrame)
-
-    # Check column names dynamically for multiple crop models
-    expected_cols = {"xmin", "ymin", "xmax", "ymax", "label", "score", "geometry", "image_path"}
-    for i in range(len(crop_model)):
-        expected_cols.add(f"cropmodel_label_{i}")
-        expected_cols.add(f"cropmodel_score_{i}")
-
-    assert set(result.columns) == expected_cols
-    assert not result.empty
 
 
 def test_predict_tile_with_multiple_crop_models_empty(m_without_release):
-    """If no predictions are made, result should be empty"""
-    path = get_data("SOAP_061.png")
+    """If no predictions are made, result should be empty."""
+    image_path = get_data("SOAP_061.png")
     m = m_without_release
 
-    # Create multiple crop models
-    crop_model_1 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model_1 = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model_1.create_model(num_classes=2, pretrained=False)
     crop_model_1.label_dict = {"Dead": 0, "Alive": 1}
     crop_model_1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-    crop_model_2 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model_2 = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model_2.create_model(num_classes=3, pretrained=False)
     crop_model_2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
     crop_model_2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
 
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    result = m.predict_tile(path=path,
-                            patch_size=400,
-                            patch_overlap=0.05,
-                            iou_threshold=0.15,
-                            crop_model=[crop_model_1, crop_model_2])
+    result = m.predict_tile(
+        path=image_path,
+        patch_size=400,
+        patch_overlap=0.05,
+        iou_threshold=0.15,
+        crop_model=[crop_model_1, crop_model_2],
+    )
 
-    assert result is None or result.empty  # Ensure empty result is handled properly
-
-def test_batch_prediction(m, path):
-    # Prepare input data
-    ds = prediction.SingleImage(path=path, patch_overlap=0.1, patch_size=300)
-    dl = DataLoader(ds, batch_size=3)
-
-    # Perform prediction
-    predictions = []
-    for batch in dl:
-        batch_predictions = m.predict_batch(batch)
-        predictions.extend(batch_predictions)
-
-    # Check results
-    assert len(predictions) == len(ds)
-    for image_pred in predictions:
-        assert isinstance(image_pred, pd.DataFrame)
-        assert "label" in image_pred.columns
-        assert "score" in image_pred.columns
-        assert "geometry" in image_pred.columns
-
-def test_batch_inference_consistency(m, path):
-    ds = prediction.SingleImage(path=path, patch_overlap=0.1, patch_size=300)
-    dl = DataLoader(ds, batch_size=4)
-
-    batch_predictions = []
-    for batch in dl:
-        batch_prediction = m.predict_batch(batch)
-        batch_predictions.extend(batch_prediction)
-
-    single_predictions = []
-    for image in ds:
-        image = np.rollaxis(image.numpy(), 0, 3) * 255.0
-        single_prediction = m.predict_image(image=image)
-        single_predictions.append(single_prediction)
-
-    batch_df = pd.concat(batch_predictions, ignore_index=True)
-    single_df = pd.concat(single_predictions, ignore_index=True)
-
-    # Make all xmin, ymin, xmax, ymax integers
-    for col in ["xmin", "ymin", "xmax", "ymax"]:
-        batch_df[col] = batch_df[col].astype(int)
-        single_df[col] = single_df[col].astype(int)
-    pd.testing.assert_frame_equal(batch_df[["xmin", "ymin", "xmax", "ymax"]], single_df[["xmin", "ymin", "xmax", "ymax"]], check_dtype=False)
+    assert result is None or result.empty
 
 
-def test_epoch_evaluation_end(m, tmp_path):
-    """Test the epoch evaluation end method by """
-    preds = [{
-        'boxes': torch.tensor([
-            [690.3572, 902.9113, 781.1031, 996.5151],
-            [998.1990, 655.7919, 172.4619, 321.8518]
-        ]),
-        'scores': torch.tensor([
-            1.0, 1.0
-        ]),
-        'labels': torch.tensor([
-            0, 0
-        ])
-    }]
+def test_epoch_evaluation_end(small_m, tmp_path):
+    """Test the epoch evaluation end method."""
+    preds = [
+        {
+            "boxes": torch.tensor(
+                [
+                    [690.3572, 902.9113, 781.1031, 996.5151],
+                    [998.1990, 655.7919, 172.4619, 321.8518],
+                ]
+            ),
+            "scores": torch.tensor([1.0, 1.0]),
+            "labels": torch.tensor([0, 0]),
+        }
+    ]
     targets = preds
 
-    m.iou_metric.update(preds, targets)
-    m.mAP_metric.update(preds, targets)
+    small_m.iou_metric.update(preds, targets)
+    small_m.mAP_metric.update(preds, targets)
 
     boxes = format_geometry(preds[0])
     boxes["image_path"] = "test"
 
     predictions = boxes.copy()
-    assert m.iou_metric.compute()["iou"] == 1.0
+    assert small_m.iou_metric.compute()["iou"] == 1.0
 
-    # write a csv file to the temp dir
     boxes["label"] = "Tree"
-    m.predictions = [predictions]
+    small_m.predictions = [predictions]
     boxes.to_csv(tmp_path / "predictions.csv", index=False)
 
-    m.config.validation.csv_file = tmp_path / "predictions.csv"
-    m.config.validation.root_dir = str(tmp_path)
-    # Recreate metrics after changing validation csv_file
-    m.setup_metrics()
-    m.precision_recall_metric.update(preds, targets)
+    small_m.config.validation.csv_file = tmp_path / "predictions.csv"
+    small_m.config.validation.root_dir = str(tmp_path)
+    small_m.setup_metrics()
+    small_m.precision_recall_metric.update(preds, targets)
 
-    with mock.patch.object(m, 'log_dict') as mock_log:
-        m.on_validation_epoch_end()
+    with mock.patch.object(small_m, "log_dict") as mock_log:
+        small_m.on_validation_epoch_end()
         logged_metrics = mock_log.call_args[0][0]
 
     assert logged_metrics["box_precision"] == 1.0
     assert logged_metrics["box_recall"] == 1.0
 
-def test_epoch_evaluation_end_empty(m):
-    """If the model returns an empty prediction, the metrics should not fail"""
-    preds = [{
-        'boxes': torch.zeros((1, 4)),
-        'scores': torch.zeros(1),
-        'labels': torch.zeros(1, dtype=torch.int64)
-    }]
+
+def test_epoch_evaluation_end_empty(small_m):
+    """If the model returns an empty prediction, the metrics should not fail."""
+    preds = [
+        {
+            "boxes": torch.zeros((1, 4)),
+            "scores": torch.zeros(1),
+            "labels": torch.zeros(1, dtype=torch.int64),
+        }
+    ]
     targets = preds
 
-    m.iou_metric.update(preds, targets)
-    m.mAP_metric.update(preds, targets)
+    small_m.iou_metric.update(preds, targets)
+    small_m.mAP_metric.update(preds, targets)
 
     boxes = format_geometry(preds[0])
     boxes["image_path"] = "test"
-    m.predictions = [boxes]
+    small_m.predictions = [boxes]
 
-    with mock.patch.object(m, 'log_dict') as _:
-        m.on_validation_epoch_end()
+    with mock.patch.object(small_m, "log_dict") as _:
+        small_m.on_validation_epoch_end()
 
-def test_empty_frame_accuracy_all_empty_with_predictions(m, tmp_path):
-    """Test empty frame accuracy when all frames are empty but model predicts objects.
-    The accuracy should be 0 since model incorrectly predicts objects in empty frames."""
-    # Create ground truth with all empty frames
+
+def test_empty_frame_accuracy_all_empty_with_predictions(small_m, tmp_path):
+    """When all frames are empty but the model predicts objects, accuracy should be 0."""
+    small_m.model.score_thresh = 0.0
     ground_df = pd.read_csv(get_data("testfile_deepforest.csv"))
-    # Set all xmin, ymin, xmax, ymax to 0 to mark as empty
     ground_df.loc[:, ["xmin", "ymin", "xmax", "ymax"]] = 0
     ground_df.drop_duplicates(subset=["image_path"], keep="first", inplace=True)
 
-    # Save the ground truth to a temporary file
     ground_df.to_csv(tmp_path / "ground_truth.csv", index=False)
-    m.config.validation["csv_file"] = str(tmp_path / "ground_truth.csv")
-    m.config.validation["root_dir"] = os.path.dirname(get_data("testfile_deepforest.csv"))
+    small_m.config.validation["csv_file"] = str(tmp_path / "ground_truth.csv")
+    small_m.config.validation["root_dir"] = os.path.dirname(
+        get_data("testfile_deepforest.csv")
+    )
 
-    # Recreate metrics after changing validation csv_file
-    m.create_trainer()
-    results = m.trainer.validate(m)
+    small_m.create_trainer()
+    results = small_m.trainer.validate(small_m)
 
-    # This is bit of a preference, if there are no predictions, the empty frame accuracy should be 0, precision is 0, and accuracy is None.
     assert results[0]["empty_frame_accuracy"] == 0.0
     assert results[0]["box_precision"] == 0.0
 
-def test_empty_frame_accuracy_mixed_frames_with_predictions(m, tmp_path):
-    """Test empty frame accuracy with a mix of empty and non-empty frames.
-    Model predicts objects in all frames, so accuracy for empty frames should be 0."""
-    # Create ground truth with mix of empty and non-empty frames
+
+def test_empty_frame_accuracy_mixed_frames_with_predictions(small_m, tmp_path):
+    """With mixed empty/non-empty frames and predictions on all frames, empty accuracy is 0."""
+    small_m.model.score_thresh = 0.0
     tree_ground_df = pd.read_csv(get_data("testfile_deepforest.csv"))
-    empty_ground_df = pd.DataFrame({
-        "image_path": ["AWPE Pigeon Lake 2020 DJI_0005.JPG"],
-        "xmin": [0],
-        "ymin": [0],
-        "xmax": [0],
-        "ymax": [0],
-        "label": ["Tree"]
-    })
+    empty_ground_df = pd.DataFrame(
+        {
+            "image_path": ["AWPE Pigeon Lake 2020 DJI_0005.JPG"],
+            "xmin": [0],
+            "ymin": [0],
+            "xmax": [0],
+            "ymax": [0],
+            "label": ["Tree"],
+        }
+    )
 
     ground_df = pd.concat([tree_ground_df, empty_ground_df])
 
-    # Save the ground truth to a temporary file
     ground_df.to_csv(tmp_path / "ground_truth.csv", index=False)
-    m.config.validation.csv_file = str(tmp_path / "ground_truth.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("testfile_deepforest.csv"))
-    m.config.validation.size = 400
+    small_m.config.validation.csv_file = str(tmp_path / "ground_truth.csv")
+    small_m.config.validation.root_dir = os.path.dirname(
+        get_data("testfile_deepforest.csv")
+    )
+    small_m.config.validation.size = 400
 
-    m.create_trainer()
-    results = m.trainer.validate(m)
+    small_m.create_trainer()
+    results = small_m.trainer.validate(small_m)
     assert results[0]["empty_frame_accuracy"] == 0
 
-def test_empty_frame_accuracy_without_predictions(m_without_release, tmp_path):
-    """Create a ground truth with empty frames, the accuracy should be 1 with a random model"""
-    m = m_without_release
 
-    # Create ground truth with empty frames
+def test_empty_frame_accuracy_without_predictions(m_without_release, tmp_path):
+    """With empty frames and no predictions, empty_frame_accuracy should be 1."""
+    m = m_without_release
     ground_df = pd.read_csv(get_data("testfile_deepforest.csv"))
-    # Set all xmin, ymin, xmax, ymax to 0
     ground_df.loc[:, ["xmin", "ymin", "xmax", "ymax"]] = 0
     ground_df.drop_duplicates(subset=["image_path"], keep="first", inplace=True)
 
-    # Save the ground truth to a temporary file
     ground_df.to_csv(tmp_path / "ground_truth.csv", index=False)
     m.config.validation["csv_file"] = str(tmp_path / "ground_truth.csv")
-    m.config.validation["root_dir"] = os.path.dirname(get_data("testfile_deepforest.csv"))
+    m.config.validation["root_dir"] = os.path.dirname(
+        get_data("testfile_deepforest.csv")
+    )
 
     m.create_trainer()
     results = m.trainer.validate(m)
     assert results[0]["empty_frame_accuracy"] == 1
 
-def test_multi_class_with_empty_frame_accuracy_without_predictions(two_class_m, tmp_path):
-    """Create a ground truth with empty frames, the accuracy should be 1 with a random model"""
-    # Create ground truth with empty frames
+
+def test_multi_class_with_empty_frame_accuracy_without_predictions(
+    two_class_m, tmp_path
+):
+    """With multi-class empty frames and no predictions, empty_frame_accuracy should be 1."""
     ground_df = pd.read_csv(get_data("testfile_deepforest.csv"))
-    # Set all xmin, ymin, xmax, ymax to 0
     ground_df.loc[:, ["xmin", "ymin", "xmax", "ymax"]] = 0
     ground_df.drop_duplicates(subset=["image_path"], keep="first", inplace=True)
     ground_df.loc[:, "label"] = "Alive"
 
-    # Merge with a multi class ground truth
     multi_class_df = pd.read_csv(get_data("testfile_multi.csv"))
     ground_df = pd.concat([ground_df, multi_class_df])
 
-    # Save the ground truth to a temporary file
     ground_df.to_csv(tmp_path / "ground_truth.csv", index=False)
     two_class_m.config.validation["csv_file"] = str(tmp_path / "ground_truth.csv")
-    two_class_m.config.validation["root_dir"] = os.path.dirname(get_data("testfile_deepforest.csv"))
+    two_class_m.config.validation["root_dir"] = os.path.dirname(
+        get_data("testfile_deepforest.csv")
+    )
 
     two_class_m.create_trainer()
     results = two_class_m.trainer.validate(two_class_m)
     assert results[0]["empty_frame_accuracy"] == 1
 
-def test_evaluate_on_epoch_interval(trainable_m):
-    trainable_m.config.validation.val_accuracy_interval = 1
-    trainable_m.config.train.epochs = 1
-    trainable_m.create_trainer()
-    trainable_m.trainer.fit(trainable_m)
-    assert trainable_m.trainer.logged_metrics["box_precision"]
-    assert trainable_m.trainer.logged_metrics["box_recall"]
 
-def test_set_labels_updates_mapping(m):
+def test_set_labels_updates_mapping(small_m):
     new_mapping = {"Object": 0}
-    m.set_labels(new_mapping)
+    small_m.set_labels(new_mapping)
 
-    # Verify that the label dictionary has been updated.
-    assert m.label_dict == new_mapping
+    assert small_m.label_dict == new_mapping
+    assert small_m.numeric_to_label_dict == {0: "Object"}
 
-    # Verify that the inverse mapping is correctly computed.
-    expected_inverse = {0: "Object"}
-    assert m.numeric_to_label_dict == expected_inverse
 
-def test_set_labels_invalid_length(m): # Expect a ValueError when setting an invalid label mapping.
-    # This mapping has two entries, which should be invalid since m.config.num_classes is 1.
+def test_set_labels_invalid_length(small_m):
     invalid_mapping = {"Object": 0, "Extra": 1}
     with pytest.raises(ValueError):
-        m.set_labels(invalid_mapping)
+        small_m.set_labels(invalid_mapping)
 
-def test_predict_file_mixed_sizes(m, tmp_path):
-    """Mixed-size images should yield predictions in original image coordinates."""
-    # Prepare two images at different sizes
-    src_path = get_data("OSBS_029.tif")
-    img = Image.open(src_path).convert("RGB")
-
-    # Create a smaller and a larger variant (bounded to avoid extreme sizes)
-    w, h = img.size
-    small = img.resize((max(64, w // 2), max(64, h // 2)))
-    large = img.resize((min(w * 2, 2 * w), min(h * 2, 2 * h)))
-
-    # Save both to tmp directory as PNGs
-    small_name = "mixed_small.png"
-    large_name = "mixed_large.png"
-    small_path = os.path.join(tmp_path, small_name)
-    large_path = os.path.join(tmp_path, large_name)
-    small.save(small_path)
-    large.save(large_path)
-
-    # Build a CSV with just image_path column (prediction path)
-    csv_path = os.path.join(tmp_path, "mixed_images.csv")
-    df = pd.DataFrame({"image_path": [small_name, large_name]})
-    df["label"] = "Tree"
-    # Borrow the geometry from the OSBS_029.csv file
-    geometry = read_file(get_data("OSBS_029.csv"))["geometry"]
-    df["geometry"] = [geometry.iloc[0] for _ in range(len(df))]
-    df.to_csv(csv_path, index=False)
-
-    m.config.validation.size = 200
-    preds = m.predict_file(csv_file=csv_path, root_dir=str(tmp_path))
-
-    assert preds.ymax.max() > 200  # The larger image should have predictions outside the 200px limit
 
 def test_recall_not_lowered_by_unprocessed_images():
-    """This test checks that recall is only computed for images that were
-    passed to the metric and ignores unprocessed images in the ground truth
-    dataframe."""
-
-    label_dict = {'Tree': 0}
+    """Recall is computed only for images passed to the metric."""
+    label_dict = {"Tree": 0}
     metric = RecallPrecision(label_dict=label_dict)
 
-    # Simulate limit_val_batches: only 2 images processed
-    # Using different boxes for each image to catch matching bugs
     preds = [
-        {'boxes': torch.tensor([[10, 10, 50, 50]], dtype=torch.float32),
-        'labels': torch.tensor([0]), 'scores': torch.tensor([0.9])},
-        {'boxes': torch.tensor([[60, 60, 100, 100]], dtype=torch.float32),
-        'labels': torch.tensor([0]), 'scores': torch.tensor([0.85])}
+        {
+            "boxes": torch.tensor([[10, 10, 50, 50]], dtype=torch.float32),
+            "labels": torch.tensor([0]),
+            "scores": torch.tensor([0.9]),
+        },
+        {
+            "boxes": torch.tensor([[60, 60, 100, 100]], dtype=torch.float32),
+            "labels": torch.tensor([0]),
+            "scores": torch.tensor([0.85]),
+        },
     ]
 
     targets = [
-        {'boxes': torch.tensor([[10, 10, 50, 50]], dtype=torch.float32),
-        'labels': torch.tensor([0])},
-        {'boxes': torch.tensor([[60, 60, 100, 100]], dtype=torch.float32),
-        'labels': torch.tensor([0])}
+        {
+            "boxes": torch.tensor([[10, 10, 50, 50]], dtype=torch.float32),
+            "labels": torch.tensor([0]),
+        },
+        {
+            "boxes": torch.tensor([[60, 60, 100, 100]], dtype=torch.float32),
+            "labels": torch.tensor([0]),
+        },
     ]
 
-    metric.update(preds, targets, ['img1.jpg', 'img2.jpg'])
+    metric.update(preds, targets, ["img1.jpg", "img2.jpg"])
     results = metric.compute()
 
-    # Verify only 2 images were processed (not affected by any external ground truth)
     assert metric.num_images == 2
-
-    # With perfect matches, recall should be 1.0 (2/2 images matched)
-    assert math.isclose(results['box_recall'], 1.0, rel_tol=1e-5), (
+    assert math.isclose(results["box_recall"], 1.0, rel_tol=1e-5), (
         f"box_recall={results['box_recall']:.2f}, expected 1.0"
     )
 
-def test_predict_dataloader_small_dataset_rank_zero(monkeypatch, m):
+
+def test_predict_dataloader_small_dataset_rank_zero(monkeypatch, small_m):
     ds = prediction.FromCSVFile(
         csv_file=get_data("OSBS_029.csv"),
         root_dir=os.path.dirname(get_data("OSBS_029.csv")),
@@ -1366,13 +859,13 @@ def test_predict_dataloader_small_dataset_rank_zero(monkeypatch, m):
     monkeypatch.setattr(main.distributed, "get_world_size", lambda: 2)
     monkeypatch.setattr(main.distributed, "get_rank", lambda: 0)
 
-    loader = m.predict_dataloader(ds, batch_size=1)
+    loader = small_m.predict_dataloader(ds, batch_size=1)
 
     assert len(loader.sampler) == 1
     assert list(iter(loader.sampler)) == [0]
 
 
-def test_predict_dataloader_small_dataset_extra_rank(monkeypatch, m):
+def test_predict_dataloader_small_dataset_extra_rank(monkeypatch, small_m):
     ds = prediction.FromCSVFile(
         csv_file=get_data("OSBS_029.csv"),
         root_dir=os.path.dirname(get_data("OSBS_029.csv")),
@@ -1383,49 +876,27 @@ def test_predict_dataloader_small_dataset_extra_rank(monkeypatch, m):
     monkeypatch.setattr(main.distributed, "get_world_size", lambda: 2)
     monkeypatch.setattr(main.distributed, "get_rank", lambda: 1)
 
-    loader = m.predict_dataloader(ds, batch_size=1)
+    loader = small_m.predict_dataloader(ds, batch_size=1)
 
     assert len(loader.sampler) == 0
     assert list(iter(loader.sampler)) == []
+
+
 def test_custom_log_root(small_m, tmpdir):
-    """Test that setting a custom log_root creates logs in the expected location"""
+    """Test that setting a custom log_root creates logs in the expected location."""
     custom_log_dir = tmpdir.join("custom_logs")
     small_m.config.log_root = str(custom_log_dir)
 
     small_m.config.train.fast_dev_run = False
-
-    small_m.create_trainer(limit_train_batches=1, limit_val_batches=1, max_epochs=1)
+    small_m.create_trainer(max_epochs=1, limit_train_batches=1, limit_val_batches=1)
     small_m.trainer.fit(small_m)
 
-    assert custom_log_dir.exists()
-    version_dirs = [d for d in custom_log_dir.listdir() if d.basename.startswith("version_")]
-    assert len(version_dirs) > 0, "No version directory found in custom log directory"
+    assert os.path.exists(custom_log_dir), "Custom log_root directory was not created"
 
-    version_dir = version_dirs[0]
+    version_dir = custom_log_dir.join("version_0")
+    assert version_dir.exists(), "version_0 directory was not created in custom log_root"
+    assert version_dir.join("metrics.csv").exists(), "metrics.csv not found"
     assert version_dir.join("hparams.yaml").exists(), "hparams.yaml not found"
-
-
-def test_huggingface_model_loads_correct_label_dict():
-    """Regression test for #1286:
-    HuggingFace models should load correct label_dict from config.json.
-    """
-    from deepforest import main
-
-    m = main.deepforest()
-    m.load_model(model_name="weecology/everglades-bird-species-detector")
-
-    expected = {
-        "Anhinga",
-        "Great Blue Heron",
-        "Great Egret",
-        "Roseate Spoonbill",
-        "Snowy Egret",
-        "White Ibis",
-        "Wood Stork",
-    }
-
-    actual = set(m.label_dict.keys())
-    assert actual == expected, f"Expected {expected}, got {actual}"
 
 
 def test_existing_dataloader_end_to_end(dummy_box_model, tmp_path):
@@ -1471,29 +942,32 @@ def test_existing_dataloader_end_to_end(dummy_box_model, tmp_path):
     m.trainer.fit(m)
     m.trainer.validate(m)
 
-def test_detections_per_img_and_topk_candidates_config():
+
+def test_detections_per_img_and_topk_candidates_config(tiny_retinanet, tmp_path):
     """Test that detections_per_img and topk_candidates can be configured
     and are passed through to the underlying model."""
-    m = main.deepforest()
+    m = main.deepforest(
+        config_args={
+            "model": {"name": tiny_retinanet},
+            "log_root": str(tmp_path),
+        }
+    )
 
-    # Check default values
     assert m.config.detections_per_img == 300
     assert m.config.topk_candidates == 1000
 
-    # Test custom values
     m.config.detections_per_img = 500
     m.config.topk_candidates = 2000
 
     assert m.config.detections_per_img == 500
     assert m.config.topk_candidates == 2000
 
-    # Verify values are passed to actual model
     m.create_model()
     assert m.model.detections_per_img == 500
     assert m.model.topk_candidates == 2000
 
+
 def test_validation_interval_greater_than_epochs(small_m):
-    # Set interval higher than max_epochs to disable evaluation
     small_m.config["validation"]["val_accuracy_interval"] = 3
     small_m.config["train"]["epochs"] = 2
     small_m.create_trainer()
