@@ -3,6 +3,8 @@ import pytest
 from deepforest import get_data, utilities
 from deepforest.main import deepforest
 
+pytestmark = pytest.mark.integration
+
 
 def run_inference(config):
     model = deepforest(config=config)

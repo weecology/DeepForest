@@ -18,9 +18,9 @@ from deepforest.datasets.training import BoxDataset
 Integration tests
 """
 
-def test_override_transforms():
+def test_override_transforms(dummy_box_model, tmp_path):
     """Test that augmentations can be overridden when calling load_dataset."""
-    m = main.deepforest()
+    m = main.deepforest(model=dummy_box_model, config_args={"log_root": str(tmp_path)})
 
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
@@ -30,9 +30,9 @@ def test_override_transforms():
     assert isinstance(train_ds.dataset.transform[0], K.RandomVerticalFlip)
 
 
-def test_load_dataset_without_augmentations():
+def test_load_dataset_without_augmentations(dummy_box_model, tmp_path):
     """Test that dataset can be loaded with no augmentations."""
-    m = main.deepforest()
+    m = main.deepforest(model=dummy_box_model, config_args={"log_root": str(tmp_path)})
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
 
@@ -305,11 +305,9 @@ def test_filter_boxes():
     assert torch.all((filtered_boxes[:, 3] - filtered_boxes[:, 1]) >= 1)
 
 
-def test_geometric_augmentation_filters_boxes():
+def test_geometric_augmentation_filters_boxes(dummy_box_model, tmp_path):
     """Test that geometric augmentations filter out-of-bounds boxes in dataset."""
-
-
-    m = main.deepforest()
+    m = main.deepforest(model=dummy_box_model, config_args={"log_root": str(tmp_path)})
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
 

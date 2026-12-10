@@ -3,6 +3,8 @@ import pytest
 from deepforest import main
 from deepforest.model import CropModel
 
+pytestmark = pytest.mark.integration
+
 BOX_MODELS = [
     ("weecology/deepforest-bird", "retinanet"),
     ("weecology/deepforest-tree", "retinanet"),

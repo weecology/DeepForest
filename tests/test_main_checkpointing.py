@@ -1,14 +1,18 @@
-import os
-
 import math
+import os
+import shutil
+
 import pandas as pd
 import pytest
-import shutil
 import torch
+from omegaconf import OmegaConf
 
 from deepforest import get_data, main, utilities
 
+pytestmark = pytest.mark.integration
+
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
+
 
 def _base_config(
     architecture, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder
@@ -375,3 +379,55 @@ def test_reload_multi_class(config, tmp_path):
     assert math.isclose(after[0]["val_loss"], before[0]["val_loss"], rel_tol=5e-2, abs_tol=5e-2)
 
     os.remove(checkpoint_path)
+
+
+def test_load_config_missing_field(trained_checkpoint_factory, tmp_path):
+    """Test that checkpoints load successfully when they're missing fields added to the schema."""
+    base_ckpt = trained_checkpoint_factory("retinanet")["ckpt_path"]
+    checkpoint_path = tmp_path / "checkpoint.pl"
+    shutil.copy(base_ckpt, checkpoint_path)
+
+    checkpoint = torch.load(checkpoint_path)
+    saved_config = checkpoint["hyper_parameters"]["config"]
+    del saved_config["batch_size"]
+    torch.save(checkpoint, checkpoint_path)
+
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
+    assert isinstance(loaded.config.batch_size, int)
+
+
+def test_config_additional_field(trained_checkpoint_factory, tmp_path):
+    """Test that checkpoints with extra fields not in schema still load successfully."""
+    base_ckpt = trained_checkpoint_factory("retinanet")["ckpt_path"]
+    checkpoint_path = tmp_path / "checkpoint.pl"
+    shutil.copy(base_ckpt, checkpoint_path)
+
+    checkpoint = torch.load(checkpoint_path)
+    saved_config = checkpoint["hyper_parameters"]["config"]
+    saved_config["new_flag"] = "test_value"
+    torch.save(checkpoint, checkpoint_path)
+
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
+    assert loaded.config.new_flag == "test_value"
+
+
+def test_load_checkpoint_with_dictconfig(trained_checkpoint_factory, tmp_path):
+    """Test that we can load an older checkpoint with a DictConfig in it."""
+    info = trained_checkpoint_factory("retinanet")
+    base_ckpt = info["ckpt_path"]
+    expected_config = info["model_config"]
+    checkpoint_path = tmp_path / "checkpoint.pl"
+    shutil.copy(base_ckpt, checkpoint_path)
+
+    checkpoint = torch.load(checkpoint_path, weights_only=False)
+    saved_config = checkpoint["hyper_parameters"]["config"]
+    checkpoint["hyper_parameters"]["config"] = OmegaConf.create(saved_config)
+    torch.save(checkpoint, checkpoint_path)
+
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path, weights_only=False)
+    assert loaded.config == expected_config
+
+    loaded.trainer.fit(loaded)
+    loaded.save_model(checkpoint_path)
+    fixed = main.deepforest.load_from_checkpoint(checkpoint_path)
+    assert fixed.config == expected_config

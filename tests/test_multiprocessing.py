@@ -6,6 +6,8 @@ import pytest
 from deepforest import get_data
 from deepforest.datasets import prediction
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize("num_workers", [2])
 def test_predict_tile_workers(m, monkeypatch, num_workers):

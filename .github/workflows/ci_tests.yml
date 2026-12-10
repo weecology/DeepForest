@@ -69,10 +69,15 @@ jobs:
           git fetch origin main --prune
           uv run pre-commit run --from-ref origin/main --to-ref HEAD
 
-      - name: Run pytest with coverage
+      - name: Run unit tests with coverage
         env:
           OMP_NUM_THREADS: "1"
-        run: uv run pytest -v -n auto --dist loadfile --cov=src/deepforest --cov-report=xml --cov-report=term-missing -o tmp_path_retention_policy=none tests/
+        run: uv run pytest -v -n 4 --dist loadfile -m "not integration" --cov=src/deepforest -o tmp_path_retention_policy=none tests/
+
+      - name: Run model acceptance and checkpoint tests with coverage
+        env:
+          OMP_NUM_THREADS: "1"
+        run: uv run pytest -v -n 4 --dist loadfile -m "integration" --cov=src/deepforest --cov-append --cov-report=xml --cov-report=term-missing -o tmp_path_retention_policy=none tests/
 
       # Upload once to avoid duplicate upload requests across the matrix.
       - name: Upload coverage to Codecov

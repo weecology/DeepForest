@@ -4,6 +4,8 @@ import pytest
 
 from deepforest.main import deepforest
 
+pytestmark = pytest.mark.integration
+
 MODEL_NAMES = [
     "weecology/deepforest-bird",
     "weecology/everglades-bird-species-detector",

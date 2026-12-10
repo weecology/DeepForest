@@ -31,6 +31,8 @@ import shapely
 from unittest.mock import Mock
 import unittest.mock as mock
 
+pytestmark = pytest.mark.integration
+
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
 
