@@ -28,7 +28,9 @@ The model that is specified in the configuration (see [Configuration](09_configu
 
 ## Bird Detection model
 
-The model was initially described in [Ecological Applications](https://esajournals.onlinelibrary.wiley.com/doi/abs/10.1002/eap.2694). From the abstract
+The current model is a RetinaNet with a DINOv3 backbone; see its [model card](https://huggingface.co/weecology/deepforest-bird) for accuracy and license. To use the earlier ResNet-50 model, load it with `revision="bf68705a43f85cdf82148448467b68d60cf1ae80"`.
+
+The earlier model was described in [Ecological Applications](https://esajournals.onlinelibrary.wiley.com/doi/abs/10.1002/eap.2694). From the abstract
 
 >
  Using over 250,000 annotations from 13 projects from around the world, we develop a general bird detection model that achieves over 65% recall and 50% precision on novel aerial data without any local training despite differences in species, habitat, and imaging methodology. Fine-tuning this model with only 1000 local annotations increases these values to an average of 84% recall and 69% precision by building on the general features learned from other data sources.
@@ -43,15 +45,14 @@ The model was initially described in [Ecological Applications](https://esajourna
 ```python
 from deepforest import main
 
-# Load deepforest model and set bird label
-m = main.deepforest()
-m.load_model(model_name="weecology/deepforest-bird")
-
-# Alternatively, via configuration:
-config_args = {
-  "model": {"name": "weecology/deepforest-bird"}
-}
-m = main.deepforest(config_args=config_args)
+# The bird model uses the DINOv3 RetinaNet architecture
+m = main.deepforest(
+    config_args={
+        "architecture": "retinanet_dinov3",
+        "model": {"name": "weecology/deepforest-bird"},
+        "label_dict": {"Bird": 0},
+    }
+)
 
 ```
 

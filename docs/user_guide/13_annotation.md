@@ -129,8 +129,13 @@ from deepforest.visualize import plot_results
 
 PATH_TO_DIR = "/path/to/directory"
 files = glob(f"{PATH_TO_DIR}/*.JPG")
-m = main.deepforest(config_args={"label_dict": {"Bird": 0}, "num_classes": 1})
-m.load_model(model_name="weecology/deepforest-bird", revision="main")
+m = main.deepforest(
+    config_args={
+        "architecture": "retinanet_dinov3",
+        "model": {"name": "weecology/deepforest-bird"},
+        "label_dict": {"Bird": 0},
+    }
+)
 
 for path in files:
     boxes = m.predict_image(path=path)
