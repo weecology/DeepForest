@@ -63,19 +63,28 @@ def small_m(dinov3_encoder, tmp_path):
 
 @pytest.fixture()
 def trainable_m(pretrained_tree_model, tmp_path):
-    """Fresh in-memory copy of the pretrained tree model for tests that fit it."""
-    cfg = copy.deepcopy(pretrained_tree_model.config)
-    val_csv = cfg.validation.csv_file
-    cfg.validation.csv_file = None
-    cfg.log_root = str(tmp_path / "logs")
-    model_copy = main.deepforest(
-        model=copy.deepcopy(pretrained_tree_model.model),
-        config=cfg,
+    """Fresh in-memory copy of the pretrained tree weights for tests that fit it."""
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    return main.deepforest(
+        model=copy.deepcopy(pretrained_tree_model),
+        config_args={
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path / "logs"),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+                "epochs": 2,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        },
     )
-    model_copy.set_labels(dict(pretrained_tree_model.label_dict))
-    model_copy.config.validation.csv_file = val_csv
-    model_copy.create_trainer()
-    return model_copy
 
 
 # A random-initialized lightweight model that emits no detections at default score_thresh

@@ -1,5 +1,4 @@
 # Shared test fixtures for DeepForest
-import copy
 import os
 
 import matplotlib
@@ -68,15 +67,33 @@ def two_class_m(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def pretrained_tree_model(tmp_path_factory):
-    """Load weecology/deepforest-tree once per test session."""
+def pretrained_tree_model():
+    """Load weecology/deepforest-tree weights once per test session."""
+    return main.deepforest().model
+
+
+@pytest.fixture()
+def m(pretrained_tree_model, tmp_path, monkeypatch):
+    """Fresh deepforest wrapper sharing session-cached pretrained tree weights.
+
+    Tests that mutate model weights (training or load_model) should use a fresh
+    or lightweight model (e.g. dinov3_encoder) instead of this fixture.
+    """
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
+    pretrained_tree_model.eval()
+    monkeypatch.setattr(
+        pretrained_tree_model, "score_thresh", pretrained_tree_model.score_thresh
+    )
+    monkeypatch.setattr(
+        pretrained_tree_model, "nms_thresh", pretrained_tree_model.nms_thresh
+    )
     return main.deepforest(
+        model=pretrained_tree_model,
         config_args={
             "batch_size": 2,
             "workers": 0,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path / "logs"),
             "train": {
                 "csv_file": csv_file,
                 "root_dir": root_dir,
@@ -88,32 +105,8 @@ def pretrained_tree_model(tmp_path_factory):
                 "root_dir": root_dir,
                 "val_accuracy_interval": 1,
             },
-        }
+        },
     )
-
-
-@pytest.fixture()
-def m(pretrained_tree_model):
-    """Shared pretrained tree model with config/trainer reset after each test.
-
-    Tests that mutate model weights (training or load_model) should use a fresh
-    or lightweight model (e.g. dinov3_encoder) instead of this fixture.
-    """
-    orig_config = copy.deepcopy(pretrained_tree_model.config)
-    orig_labels = dict(pretrained_tree_model.label_dict)
-    orig_score = pretrained_tree_model.model.score_thresh
-    orig_nms = pretrained_tree_model.model.nms_thresh
-    yield pretrained_tree_model
-    pretrained_tree_model.config = orig_config
-    pretrained_tree_model.set_labels(orig_labels)
-    pretrained_tree_model.model.score_thresh = orig_score
-    pretrained_tree_model.model.nms_thresh = orig_nms
-    pretrained_tree_model.existing_train_dataloader = None
-    pretrained_tree_model.existing_val_dataloader = None
-    pretrained_tree_model.predictions = []
-    pretrained_tree_model.targets = {}
-    pretrained_tree_model.model.eval()
-    pretrained_tree_model.create_trainer()
 
 
 @pytest.fixture(scope="session")
