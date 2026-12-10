@@ -18,11 +18,11 @@ SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 
 
 @pytest.fixture()
-def train_config(dinov3_encoder, tmp_path):
+def train_config(micro_detr, tmp_path):
     return load_config(
-        config_name="dinov3",
         overrides={
-            "model": {"name": dinov3_encoder},
+            "architecture": "automodel",
+            "model": {"name": micro_detr},
             "train": {
                 "epochs": 1,
                 "csv_file": get_data("OSBS_029.csv"),
@@ -90,7 +90,7 @@ def test_train_experiment_versions(train_config, tmp_path):
     assert versions[0].name != versions[1].name
 
 
-def test_cli_train_subcommand(dinov3_encoder, tmp_path):
+def test_cli_train_subcommand(micro_detr, tmp_path):
     data_csv = get_data("OSBS_029.csv")
     data_root = os.path.dirname(data_csv)
 
@@ -98,11 +98,10 @@ def test_cli_train_subcommand(dinov3_encoder, tmp_path):
         [
             sys.executable,
             SCRIPT,
-            "--config-name",
-            "dinov3",
             "train",
             "--disable-checkpoint",
-            f"model.name={dinov3_encoder}",
+            "architecture=automodel",
+            f"model.name={micro_detr}",
             f"log_root={tmp_path}",
             f"train.csv_file={data_csv}",
             f"train.root_dir={data_root}",
@@ -118,20 +117,19 @@ def test_cli_train_subcommand(dinov3_encoder, tmp_path):
     assert result.returncode == 0
 
 
-def test_cli_train_experiment_name(dinov3_encoder, tmp_path):
+def test_cli_train_experiment_name(micro_detr, tmp_path):
     data_csv = get_data("OSBS_029.csv")
     data_root = os.path.dirname(data_csv)
 
     with pytest.raises(SystemExit) as exc:
         cli.main(
             [
-                "--config-name",
-                "dinov3",
                 "train",
                 "--disable-checkpoint",
                 "--experiment-name",
                 "cli-test-name",
-                f"model.name={dinov3_encoder}",
+                "architecture=automodel",
+                f"model.name={micro_detr}",
                 f"log_root={tmp_path}",
                 f"train.csv_file={data_csv}",
                 f"train.root_dir={data_root}",

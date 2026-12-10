@@ -77,7 +77,7 @@ def m(pretrained_tree_model, tmp_path, monkeypatch):
     """Fresh deepforest wrapper sharing session-cached pretrained tree weights.
 
     Tests that mutate model weights (training or load_model) should use a fresh
-    or lightweight model (e.g. dinov3_encoder) instead of this fixture.
+    or lightweight model (e.g. micro_detr) instead of this fixture.
     """
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
