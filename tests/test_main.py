@@ -28,78 +28,60 @@ import rasterio as rio
 from PIL import Image
 import shapely
 
-# Import release model from global script to avoid thrasing github during testing.
-# Just download once.
-from .conftest import download_release
 from unittest.mock import Mock
 import unittest.mock as mock
 
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
-@pytest.fixture()
-def two_class_m(tmp_path_factory):
-    m = main.deepforest(config_args={"num_classes": 2,
-                                    "label_dict": {
-                                        "Alive": 0,
-                                        "Dead": 1
-                                    }})
-    m.config.train.csv_file = get_data("testfile_multi.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("testfile_multi.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-
-    m.config.validation["csv_file"] = get_data("testfile_multi.csv")
-    m.config.validation["root_dir"] = os.path.dirname(get_data("testfile_multi.csv"))
-    m.config.validation["val_accuracy_interval"] = 1
-
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-
-    return m
-
 
 @pytest.fixture()
-def m(tmp_path_factory):
-    m = main.deepforest()
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
+def small_m(dinov3_encoder, tmp_path):
+    """Lightweight isolated real model for training and plumbing tests."""
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    return main.deepforest(
+        config="dinov3",
+        config_args={
+            "model": {"name": dinov3_encoder},
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path / "logs"),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+                "epochs": 2,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        },
+    )
 
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers= 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
 
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-
-    return m
-
-# A random-initialized model
 @pytest.fixture()
-def m_without_release(tmp_path_factory):
-    m = main.deepforest(config_args={"model": {"name": None},
-                                    "num_classes": 1,
-                                    "label_dict": {"Tree": 0}})
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
+def trainable_m(pretrained_tree_model, tmp_path):
+    """Fresh in-memory copy of the pretrained tree model for tests that fit it."""
+    cfg = copy.deepcopy(pretrained_tree_model.config)
+    val_csv = cfg.validation.csv_file
+    cfg.validation.csv_file = None
+    cfg.log_root = str(tmp_path / "logs")
+    model_copy = main.deepforest(
+        model=copy.deepcopy(pretrained_tree_model.model),
+        config=cfg,
+    )
+    model_copy.set_labels(dict(pretrained_tree_model.label_dict))
+    model_copy.config.validation.csv_file = val_csv
+    model_copy.create_trainer()
+    return model_copy
 
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers = 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
 
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-    return m
+# A random-initialized lightweight model that emits no detections at default score_thresh
+@pytest.fixture()
+def m_without_release(small_m):
+    return small_m
 
 
 @pytest.fixture()
@@ -145,26 +127,26 @@ def test_m_has_tree_model_loaded(m):
     boxes = m.predict_image(path=get_data("OSBS_029.tif"))
     assert not boxes.empty
 
-def test_tensorboard_logger(m, tmp_path):
+def test_tensorboard_logger(trainable_m, tmp_path):
     # Check if TensorBoard is installed
     if importlib.util.find_spec("tensorboard"):
         # Create model trainer and fit model
         annotations_file = get_data("testfile_deepforest.csv")
         logger = TensorBoardLogger(save_dir=tmp_path)
-        m.config.train.csv_file = annotations_file
-        m.config.train.root_dir = os.path.dirname(annotations_file)
-        m.config.train.fast_dev_run = False
-        m.config.validation.csv_file = annotations_file
-        m.config.validation.root_dir = os.path.dirname(annotations_file)
-        m.config.validation.val_accuracy_interval = 1
-        m.config.train.epochs = 2
-        m.config.log_root = str(tmp_path)
+        trainable_m.config.train.csv_file = annotations_file
+        trainable_m.config.train.root_dir = os.path.dirname(annotations_file)
+        trainable_m.config.train.fast_dev_run = False
+        trainable_m.config.validation.csv_file = annotations_file
+        trainable_m.config.validation.root_dir = os.path.dirname(annotations_file)
+        trainable_m.config.validation.val_accuracy_interval = 1
+        trainable_m.config.train.epochs = 1
+        trainable_m.config.log_root = str(tmp_path)
 
-        m.create_trainer(logger=logger, limit_train_batches=1, limit_val_batches=1)
-        m.trainer.fit(m)
+        trainable_m.create_trainer(logger=logger, limit_train_batches=1, limit_val_batches=1)
+        trainable_m.trainer.fit(trainable_m)
 
-        assert m.trainer.logged_metrics["box_precision"]
-        assert m.trainer.logged_metrics["box_recall"]
+        assert trainable_m.trainer.logged_metrics["box_precision"]
+        assert trainable_m.trainer.logged_metrics["box_recall"]
     else:
         print("TensorBoard is not installed. Skipping test_tensorboard_logger.")
 
@@ -205,14 +187,15 @@ def test_create_trainer_uses_runtime_config(monkeypatch):
     assert captured_kwargs["use_distributed_sampler"] is True
 
 
-def test_load_model(m):
+def test_load_model(small_m):
     imgpath = get_data("OSBS_029.png")
-    m.load_model('ethanwhite/df-test')
-    boxes = m.predict_image(path=imgpath)
+    small_m.config.architecture = "retinanet"
+    small_m.load_model("ethanwhite/df-test")
+    boxes = small_m.predict_image(path=imgpath)
     assert not boxes.empty
 
 
-def test_train_empty_train_csv(m, tmp_path):
+def test_train_empty_train_csv(small_m, tmp_path):
     empty_csv = pd.DataFrame({
         "image_path": ["OSBS_029.png", "OSBS_029.tif"],
         "xmin": [0, 10],
@@ -222,12 +205,12 @@ def test_train_empty_train_csv(m, tmp_path):
         "label": ["Tree", "Tree"]
     })
     empty_csv.to_csv(tmp_path / "empty.csv")
-    m.config.train.csv_file = str(tmp_path / "empty.csv")
-    m.config.batch_size = 2
-    m.create_trainer(fast_dev_run=True)
-    m.trainer.fit(m)
+    small_m.config.train.csv_file = str(tmp_path / "empty.csv")
+    small_m.config.batch_size = 2
+    small_m.create_trainer(fast_dev_run=True)
+    small_m.trainer.fit(small_m)
 
-def test_train_with_empty_validation_csv(m, tmp_path):
+def test_train_with_empty_validation_csv(small_m, tmp_path):
     empty_csv = pd.DataFrame({
         "image_path": ["OSBS_029.png", "OSBS_029.tif"],
         "xmin": [0, 10],
@@ -237,12 +220,12 @@ def test_train_with_empty_validation_csv(m, tmp_path):
         "label": ["Tree", "Tree"]
     })
     empty_csv.to_csv(tmp_path / "empty.csv")
-    m.config.train.csv_file = str(tmp_path / "empty.csv")
-    m.config.validation.csv_file = str(tmp_path / "empty.csv")
-    m.config.batch_size = 2
-    m.create_trainer(fast_dev_run=True)
-    m.trainer.fit(m)
-    m.trainer.validate(m)
+    small_m.config.train.csv_file = str(tmp_path / "empty.csv")
+    small_m.config.validation.csv_file = str(tmp_path / "empty.csv")
+    small_m.config.batch_size = 2
+    small_m.create_trainer(fast_dev_run=True)
+    small_m.trainer.fit(small_m)
+    small_m.trainer.validate(small_m)
 
 
 def test_validation_step(m):
@@ -316,13 +299,13 @@ def test_train_single(tmp_path, micro_detr, architecture, accelerator):
     m.trainer.fit(m)
 
 
-def test_train_preload_images(m):
-    m.create_trainer(fast_dev_run=True)
-    m.config.train.preload_images = True
-    m.trainer.fit(m)
+def test_train_preload_images(small_m):
+    small_m.create_trainer(fast_dev_run=True)
+    small_m.config.train.preload_images = True
+    small_m.trainer.fit(small_m)
 
 
-def test_train_geometry_column(m, tmp_path):
+def test_train_geometry_column(small_m, tmp_path):
     """Test that training works with a geometry column from a shapefile"""
 
     # Get the source data
@@ -351,10 +334,10 @@ def test_train_geometry_column(m, tmp_path):
     df.to_csv(tmp_path / "OSBS_029.csv", index=False)
 
     # Train model
-    m.config.train.csv_file = str(tmp_path / "OSBS_029.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("OSBS_029.tif"))
-    m.create_trainer(fast_dev_run=True)
-    m.trainer.fit(m)
+    small_m.config.train.csv_file = str(tmp_path / "OSBS_029.csv")
+    small_m.config.train.root_dir = os.path.dirname(get_data("OSBS_029.tif"))
+    small_m.create_trainer(fast_dev_run=True)
+    small_m.trainer.fit(small_m)
 
 def test_train_multi(two_class_m):
     two_class_m.create_trainer(fast_dev_run=True)
@@ -437,12 +420,12 @@ def test_empty_model_labels_multi(architecture, tmp_path):
     # Check label dict is as expected
     assert m.label_dict == labels
 
-def test_train_no_validation(m):
-    m.config.train.fast_dev_run = False
-    m.config.validation["csv_file"] = None
-    m.config.validation["root_dir"] = None
-    m.create_trainer(limit_train_batches=1)
-    m.trainer.fit(m)
+def test_train_no_validation(small_m):
+    small_m.config.train.fast_dev_run = False
+    small_m.config.validation["csv_file"] = None
+    small_m.config.validation["root_dir"] = None
+    small_m.create_trainer(limit_train_batches=1)
+    small_m.trainer.fit(small_m)
 
 
 def test_predict_image_empty(m):
@@ -739,10 +722,10 @@ def test_evaluate(m):
     assert results["results"].shape[0] == df.shape[0]
 
 
-def test_train_callbacks(m):
+def test_train_callbacks(small_m):
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
-    train_ds = m.load_dataset(csv_file, root_dir=root_dir)
+    train_ds = small_m.load_dataset(csv_file, root_dir=root_dir)
 
     class MyPrintingCallback(Callback):
 
@@ -757,7 +740,7 @@ def test_train_callbacks(m):
 
     trainer = Trainer(callbacks=[MyPrintingCallback()])
     trainer = Trainer(fast_dev_run=True)
-    trainer.fit(m, train_ds)
+    trainer.fit(small_m, train_ds)
 
 def test_over_score_thresh(m):
     """A user might want to change the config after model training and update the score thresh"""
@@ -773,7 +756,7 @@ def test_over_score_thresh(m):
     assert m.model.score_thresh == high_thresh
     assert not m.model.score_thresh == original_score_thresh
 
-def test_logged_metrics(m, tmp_path):
+def test_logged_metrics(small_m, tmp_path):
     """Test that all expected metrics are logged during training."""
 
     # Create an empty frame using an existing test image
@@ -785,11 +768,11 @@ def test_logged_metrics(m, tmp_path):
     validation_df = pd.concat([empty_frame, ground_df])
     validation_df.to_csv(tmp_path / "validation.csv", index=False)
 
-    m.config.validation.csv_file = tmp_path / "validation.csv"
-    m.create_trainer()
-    m.trainer.fit(m)
+    small_m.config.validation.csv_file = tmp_path / "validation.csv"
+    small_m.create_trainer()
+    small_m.trainer.fit(small_m)
 
-    logged = m.trainer.logged_metrics
+    logged = small_m.trainer.logged_metrics
 
     # Torchmetrics + training metrics
     metrics = [
@@ -828,9 +811,9 @@ def test_config_args(m):
 
 
 @pytest.fixture()
-def existing_loader(m, tmp_path):
+def existing_loader(small_m, tmp_path):
     # Create dummy loader with a different batch size to assert, we'll need a few more images to assess
-    train = pd.read_csv(m.config.train.csv_file)
+    train = pd.read_csv(small_m.config.train.csv_file)
     train2 = train.copy(deep=True)
     train3 = train.copy(deep=True)
     train2.image_path = train2.image_path + "2"
@@ -840,46 +823,46 @@ def existing_loader(m, tmp_path):
     # Copy the new images to the temp dir
     train.image_path.unique()
     image_path = train.image_path.unique()[0]
-    shutil.copyfile("{}/{}".format(m.config.train.root_dir, image_path),
+    shutil.copyfile("{}/{}".format(small_m.config.train.root_dir, image_path),
                     tmp_path / "{}".format(image_path))
-    shutil.copyfile("{}/{}".format(m.config.train.root_dir, image_path),
+    shutil.copyfile("{}/{}".format(small_m.config.train.root_dir, image_path),
                     tmp_path / "{}".format(image_path + "2"))
-    shutil.copyfile("{}/{}".format(m.config.train.root_dir, image_path),
+    shutil.copyfile("{}/{}".format(small_m.config.train.root_dir, image_path),
                     tmp_path / "{}".format(image_path + "3"))
-    existing_loader = m.load_dataset(csv_file=str(tmp_path / "train.csv"),
-                                     root_dir=str(tmp_path),
-                                     batch_size=m.config.batch_size + 1)
+    existing_loader = small_m.load_dataset(csv_file=str(tmp_path / "train.csv"),
+                                           root_dir=str(tmp_path),
+                                           batch_size=small_m.config.batch_size + 1)
     return existing_loader
 
 
-def test_load_existing_train_dataloader(m, tmp_path, existing_loader):
+def test_load_existing_train_dataloader(small_m, tmp_path, existing_loader):
     """Allow the user to optionally create a dataloader outside
     of the DeepForest class, ensure this works for train/val/predict
     """
     # Inspect original for comparison of batch size
-    m.config.train.csv_file = str(tmp_path / "train.csv")
-    m.config.train.root_dir = str(tmp_path)
-    batch = next(iter(m.train_dataloader()))
-    assert len(batch[0]) == m.config.batch_size
+    small_m.config.train.csv_file = str(tmp_path / "train.csv")
+    small_m.config.train.root_dir = str(tmp_path)
+    batch = next(iter(small_m.train_dataloader()))
+    assert len(batch[0]) == small_m.config.batch_size
 
     # Existing train dataloader
-    m.config.train.csv_file = str(tmp_path / "train.csv")
-    m.config.train.root_dir = str(tmp_path)
-    m.existing_train_dataloader = existing_loader
-    m.create_trainer(fast_dev_run=True)
-    m.trainer.fit(m)
-    batch = next(iter(m.train_dataloader()))
-    assert len(batch[0]) == m.config.batch_size + 1
+    small_m.config.train.csv_file = str(tmp_path / "train.csv")
+    small_m.config.train.root_dir = str(tmp_path)
+    small_m.existing_train_dataloader = existing_loader
+    small_m.create_trainer(fast_dev_run=True)
+    small_m.trainer.fit(small_m)
+    batch = next(iter(small_m.train_dataloader()))
+    assert len(batch[0]) == small_m.config.batch_size + 1
 
 
-def test_existing_val_dataloader(m, tmp_path, existing_loader):
-    m.config.validation.csv_file = str(tmp_path / "train.csv")
-    m.config.validation.root_dir = str(tmp_path)
-    m.existing_val_dataloader = existing_loader
-    m.create_trainer()
-    m.trainer.validate(m)
-    batch = next(iter(m.val_dataloader()))
-    assert len(batch[0]) == m.config.batch_size + 1
+def test_existing_val_dataloader(small_m, tmp_path, existing_loader):
+    small_m.config.validation.csv_file = str(tmp_path / "train.csv")
+    small_m.config.validation.root_dir = str(tmp_path)
+    small_m.existing_val_dataloader = existing_loader
+    small_m.create_trainer()
+    small_m.trainer.validate(small_m)
+    batch = next(iter(small_m.val_dataloader()))
+    assert len(batch[0]) == small_m.config.batch_size + 1
 
 
 def test_existing_predict_dataloader(m):
@@ -963,8 +946,8 @@ def test_predict_tile_with_crop_model(m, config):
     patch_overlap = 0.05
     iou_threshold = 0.15
     # Set up the crop model
-    crop_model = model.CropModel()
-    crop_model.create_model(num_classes=2)
+    crop_model = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model.create_model(num_classes=2, pretrained=False)
     crop_model.label_dict = {"Dead": 0, "Alive": 1}
     crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
 
@@ -995,8 +978,8 @@ def test_predict_tile_with_crop_model_empty(m_without_release):
     m = m_without_release
 
     # Set up the crop model
-    crop_model = model.CropModel()
-    crop_model.create_model(num_classes=2)
+    crop_model = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model.create_model(num_classes=2, pretrained=False)
     crop_model.label_dict = {"Dead": 0, "Alive": 1}
     crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
 
@@ -1020,12 +1003,12 @@ def test_predict_tile_with_multiple_crop_models(m, config):
     iou_threshold = 0.15
 
     # Create multiple crop models
-    cm1 = model.CropModel()
-    cm1.create_model(num_classes=2)
+    cm1 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    cm1.create_model(num_classes=2, pretrained=False)
     cm1.label_dict = {"Dead": 0, "Alive": 1}
     cm1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-    cm2 = model.CropModel()
-    cm2.create_model(num_classes=3)
+    cm2 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    cm2.create_model(num_classes=3, pretrained=False)
     cm2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
     cm2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
     crop_model = [cm1, cm2]
@@ -1058,12 +1041,12 @@ def test_predict_tile_with_multiple_crop_models_empty(m_without_release):
     m = m_without_release
 
     # Create multiple crop models
-    crop_model_1 = model.CropModel()
-    crop_model_1.create_model(num_classes=2)
+    crop_model_1 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model_1.create_model(num_classes=2, pretrained=False)
     crop_model_1.label_dict = {"Dead": 0, "Alive": 1}
     crop_model_1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-    crop_model_2 = model.CropModel()
-    crop_model_2.create_model(num_classes=3)
+    crop_model_2 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    crop_model_2.create_model(num_classes=3, pretrained=False)
     crop_model_2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
     crop_model_2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
 
@@ -1272,13 +1255,13 @@ def test_multi_class_with_empty_frame_accuracy_without_predictions(two_class_m, 
     results = two_class_m.trainer.validate(two_class_m)
     assert results[0]["empty_frame_accuracy"] == 1
 
-def test_evaluate_on_epoch_interval(m):
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 1
-    m.create_trainer()
-    m.trainer.fit(m)
-    assert m.trainer.logged_metrics["box_precision"]
-    assert m.trainer.logged_metrics["box_recall"]
+def test_evaluate_on_epoch_interval(trainable_m):
+    trainable_m.config.validation.val_accuracy_interval = 1
+    trainable_m.config.train.epochs = 1
+    trainable_m.create_trainer()
+    trainable_m.trainer.fit(trainable_m)
+    assert trainable_m.trainer.logged_metrics["box_precision"]
+    assert trainable_m.trainer.logged_metrics["box_recall"]
 
 def test_set_labels_updates_mapping(m):
     new_mapping = {"Object": 0}
@@ -1397,15 +1380,15 @@ def test_predict_dataloader_small_dataset_extra_rank(monkeypatch, m):
 
     assert len(loader.sampler) == 0
     assert list(iter(loader.sampler)) == []
-def test_custom_log_root(m, tmpdir):
+def test_custom_log_root(small_m, tmpdir):
     """Test that setting a custom log_root creates logs in the expected location"""
     custom_log_dir = tmpdir.join("custom_logs")
-    m.config.log_root = str(custom_log_dir)
+    small_m.config.log_root = str(custom_log_dir)
 
-    m.config.train.fast_dev_run = False
+    small_m.config.train.fast_dev_run = False
 
-    m.create_trainer(limit_train_batches=1, limit_val_batches=1, max_epochs=1)
-    m.trainer.fit(m)
+    small_m.create_trainer(limit_train_batches=1, limit_val_batches=1, max_epochs=1)
+    small_m.trainer.fit(small_m)
 
     assert custom_log_dir.exists()
     version_dirs = [d for d in custom_log_dir.listdir() if d.basename.startswith("version_")]
@@ -1503,13 +1486,13 @@ def test_detections_per_img_and_topk_candidates_config():
     assert m.model.detections_per_img == 500
     assert m.model.topk_candidates == 2000
 
-def test_validation_interval_greater_than_epochs(m):
+def test_validation_interval_greater_than_epochs(small_m):
     # Set interval higher than max_epochs to disable evaluation
-    m.config["validation"]["val_accuracy_interval"] = 3
-    m.config["train"]["epochs"] = 2
-    m.create_trainer()
-    m.trainer.fit(m)
+    small_m.config["validation"]["val_accuracy_interval"] = 3
+    small_m.config["train"]["epochs"] = 2
+    small_m.create_trainer()
+    small_m.trainer.fit(small_m)
 
-    assert "box_precision" not in m.trainer.logged_metrics
-    assert "box_recall" not in m.trainer.logged_metrics
-    assert "empty_frame_accuracy" not in m.trainer.logged_metrics
+    assert "box_precision" not in small_m.trainer.logged_metrics
+    assert "box_recall" not in small_m.trainer.logged_metrics
+    assert "empty_frame_accuracy" not in small_m.trainer.logged_metrics

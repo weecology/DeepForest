@@ -1,30 +1,25 @@
-# Fixtures model to only download model once
-# download latest release
+# Shared test fixtures for DeepForest
+import copy
 import os
-import urllib
 
-import pytest
 import matplotlib
 import matplotlib.pyplot as plt
+import pytest
 
 # Configure matplotlib to use non-interactive backend for testing
-matplotlib.use('Agg')  # Use non-interactive backend
+matplotlib.use("Agg")  # Use non-interactive backend
 plt.ioff()  # Turn off interactive mode
 
-from deepforest import _ROOT
-from deepforest import get_data
-from deepforest import main
-from deepforest import utilities
+from deepforest import _ROOT, get_data, main, utilities
 
-
-collect_ignore = ['setup.py']
+collect_ignore = ["setup.py"]
 
 
 @pytest.fixture(autouse=True)
 def cleanup_matplotlib():
     """Clean up matplotlib figures after each test to prevent memory leaks"""
     yield
-    plt.close('all')  # Close all figures after each test
+    plt.close("all")  # Close all figures after each test
 
 
 @pytest.fixture(scope="session")
@@ -34,23 +29,13 @@ def test_output_dir(tmp_path_factory):
     return str(test_dir)
 
 
-@pytest.fixture(scope="session")
-def config(tmp_path_factory):
-    config = utilities.load_config()
-    config.train.fast_dev_run = True
-    config.batch_size = 1
-    config.log_root = str(tmp_path_factory.mktemp("logs"))
-    return config
-
-
-@pytest.fixture(scope="session")
-def download_release():
-    print("running fixtures")
-    try:
-        main.deepforest().load_model("weecology/deepforest-tree")
-    except urllib.error.URLError:
-        # Add a edge case in case no internet access.
-        pass
+@pytest.fixture()
+def config(tmp_path):
+    cfg = utilities.load_config()
+    cfg.train.fast_dev_run = True
+    cfg.batch_size = 1
+    cfg.log_root = str(tmp_path / "logs")
+    return cfg
 
 
 @pytest.fixture(scope="session")
@@ -60,57 +45,100 @@ def ROOT():
 
 @pytest.fixture(scope="session")
 def two_class_m(tmp_path_factory):
-    m = main.deepforest(config_args={"num_classes": 2, "label_dict": {"Alive": 0, "Dead": 1}})
-    m.config.train.csv_file = get_data("testfile_multi.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("testfile_multi.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-    m.config.validation.csv_file = get_data("testfile_multi.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("testfile_multi.csv"))
-    m.config.validation.val_accuracy_interval = 1
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
+    csv_file = get_data("testfile_multi.csv")
+    root_dir = os.path.dirname(csv_file)
+    return main.deepforest(
+        config_args={
+            "num_classes": 2,
+            "label_dict": {"Alive": 0, "Dead": 1},
+            "batch_size": 2,
+            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        }
+    )
 
-    m.create_trainer()
 
-    return m
+@pytest.fixture(scope="session")
+def pretrained_tree_model(tmp_path_factory):
+    """Load weecology/deepforest-tree once per test session."""
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    return main.deepforest(
+        config_args={
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+                "epochs": 2,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        }
+    )
+
+
+@pytest.fixture()
+def m(pretrained_tree_model):
+    """Shared pretrained tree model with config/trainer reset after each test.
+
+    Tests that mutate model weights (training or load_model) should use a fresh
+    or lightweight model (e.g. dinov3_encoder) instead of this fixture.
+    """
+    orig_config = copy.deepcopy(pretrained_tree_model.config)
+    orig_labels = dict(pretrained_tree_model.label_dict)
+    orig_score = pretrained_tree_model.model.score_thresh
+    orig_nms = pretrained_tree_model.model.nms_thresh
+    yield pretrained_tree_model
+    pretrained_tree_model.config = orig_config
+    pretrained_tree_model.set_labels(orig_labels)
+    pretrained_tree_model.model.score_thresh = orig_score
+    pretrained_tree_model.model.nms_thresh = orig_nms
+    pretrained_tree_model.existing_train_dataloader = None
+    pretrained_tree_model.existing_val_dataloader = None
+    pretrained_tree_model.predictions = []
+    pretrained_tree_model.targets = {}
+    pretrained_tree_model.model.eval()
+    pretrained_tree_model.create_trainer()
 
 
 @pytest.fixture(scope="session")
-def m(download_release, tmp_path_factory):
-    m = main.deepforest()
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers = 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
-
-    return m
-
-@pytest.fixture(scope="session")
-def m_point(download_release, tmp_path_factory):
-    m = main.deepforest(config="point")
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers = 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-
-    return m
+def m_point(tmp_path_factory):
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    return main.deepforest(
+        config="point",
+        config_args={
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+                "epochs": 2,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        },
+    )
 
 
 @pytest.fixture(scope="session")
