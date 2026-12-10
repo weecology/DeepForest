@@ -10,11 +10,10 @@ from deepforest.utilities import load_config
 
 
 @pytest.fixture()
-def evaluate_config(micro_detr, tmp_path):
+def evaluate_config(tiny_retinanet, tmp_path):
     return load_config(
         overrides={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
+            "model": {"name": tiny_retinanet},
             "score_thresh": 0.0,
             "detections_per_img": 5,
             "log_root": str(tmp_path),
@@ -68,13 +67,12 @@ def test_evaluate_uses_validation_csv_from_config(evaluate_config, tmp_path):
     assert len(results) > 0
 
 
-def test_evaluate_uses_root_dir_from_config(micro_detr, tmp_path):
+def test_evaluate_uses_root_dir_from_config(tiny_retinanet, tmp_path):
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
     config = load_config(
         overrides={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
+            "model": {"name": tiny_retinanet},
             "score_thresh": 0.0,
             "detections_per_img": 5,
             "log_root": str(tmp_path),
@@ -90,13 +88,12 @@ def test_evaluate_uses_root_dir_from_config(micro_detr, tmp_path):
     assert len(results) > 0
 
 
-def test_evaluate_saves_predictions(micro_detr, tmp_path):
+def test_evaluate_saves_predictions(tiny_retinanet, tmp_path):
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
     config = load_config(
         overrides={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
+            "model": {"name": tiny_retinanet},
             "score_thresh": 0.0,
             "detections_per_img": 5,
             "log_root": str(tmp_path),
@@ -116,7 +113,7 @@ def test_evaluate_saves_predictions(micro_detr, tmp_path):
     assert len(predictions) > 0
 
 
-def test_cli_evaluate_subcommand(micro_detr, tmp_path):
+def test_cli_evaluate_subcommand(tiny_retinanet, tmp_path):
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
     output_path = tmp_path / "cli_eval.csv"
@@ -129,8 +126,7 @@ def test_cli_evaluate_subcommand(micro_detr, tmp_path):
             root_dir,
             "-o",
             str(output_path),
-            "architecture=automodel",
-            f"model.name={micro_detr}",
+            f"model.name={tiny_retinanet}",
             "score_thresh=0.0",
             "detections_per_img=5",
             f"log_root={tmp_path}",

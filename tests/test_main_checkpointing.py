@@ -10,12 +10,13 @@ from deepforest import get_data, main, utilities
 
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
 
-def _base_config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
-    # Basic from-scratch config for fast tests. Use small local models for
-    # automodel and DINOv3 to avoid large/gated HF downloads.
+def _base_config(
+    architecture, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder
+):
+    # Use small local models for fast checkpointing tests.
     model_name = {
-        "retinanet": None,
-        "automodel": micro_detr,
+        "retinanet": tiny_retinanet,
+        "automodel": tiny_detr,
         "retinanet_dinov3": dinov3_encoder,
     }[architecture]
     return {
@@ -38,12 +39,16 @@ def _base_config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
 
 
 @pytest.fixture
-def config(architecture, tmp_path_factory, micro_detr, dinov3_encoder):
-    return _base_config(architecture, tmp_path_factory, micro_detr, dinov3_encoder)
+def config(architecture, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder):
+    return _base_config(
+        architecture, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder
+    )
 
 
 @pytest.fixture(scope="module")
-def trained_checkpoint_factory(tmp_path_factory, micro_detr, dinov3_encoder):
+def trained_checkpoint_factory(
+    tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder
+):
     """Train one 1-epoch checkpoint per architecture and share it across read-only
     checkpoint-loading / resume / finetune tests."""
     cache = {}
@@ -51,7 +56,11 @@ def trained_checkpoint_factory(tmp_path_factory, micro_detr, dinov3_encoder):
     def _get(architecture):
         if architecture not in cache:
             cfg = _base_config(
-                architecture, tmp_path_factory, micro_detr, dinov3_encoder
+                architecture,
+                tmp_path_factory,
+                tiny_retinanet,
+                tiny_detr,
+                dinov3_encoder,
             )
             m = main.deepforest(config=cfg)
             m.trainer.fit(m)

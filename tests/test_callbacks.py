@@ -31,19 +31,17 @@ class MockTBLogger(MockCometLogger):
         probe.add_image = MagicMock(name="add_image")
         self._experiment = probe
 
-@pytest.fixture(scope="module")
-def m(micro_detr, tmp_path_factory):
+@pytest.fixture()
+def m(dummy_box_model, tmp_path):
+    dummy_box_model.score_thresh = 0.0
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
     model_obj = main.deepforest(
+        model=dummy_box_model,
         config_args={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
-            "score_thresh": 0.0,
-            "detections_per_img": 5,
             "batch_size": 2,
             "workers": 0,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path / "logs"),
             "train": {
                 "csv_file": csv_file,
                 "root_dir": root_dir,
@@ -244,8 +242,8 @@ def test_create_checkpoint(m, tmp_path):
         filename='model',
         dirpath=tmp_path,
         save_top_k=1,
-        monitor="val_loss",
-        mode="min",
+        monitor="val_classification",
+        mode="max",
         every_n_epochs=1,
     )
     m.create_trainer(

@@ -4,6 +4,7 @@ import os
 import matplotlib
 import matplotlib.pyplot as plt
 import pytest
+import torch
 
 # Configure matplotlib to use non-interactive backend for testing
 matplotlib.use("Agg")  # Use non-interactive backend
@@ -77,7 +78,7 @@ def m(pretrained_tree_model, tmp_path, monkeypatch):
     """Fresh deepforest wrapper sharing session-cached pretrained tree weights.
 
     Tests that mutate model weights (training or load_model) should use a fresh
-    or lightweight model (e.g. micro_detr) instead of this fixture.
+    or lightweight model (e.g. tiny_retinanet) instead of this fixture.
     """
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
@@ -152,7 +153,7 @@ def dinov3_encoder(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def micro_detr(tmp_path_factory):
+def tiny_detr(tmp_path_factory):
     """A tiny, randomly initialized Deformable DETR model saved to disk."""
     from transformers import (
         DeformableDetrConfig,
@@ -161,7 +162,7 @@ def micro_detr(tmp_path_factory):
         ResNetConfig,
     )
 
-    path = tmp_path_factory.mktemp("micro-detr")
+    path = tmp_path_factory.mktemp("tiny-detr")
     backbone_config = ResNetConfig(
         num_channels=3,
         embedding_size=16,
@@ -193,3 +194,73 @@ def micro_detr(tmp_path_factory):
         size={"shortest_edge": 64, "longest_edge": 128}
     ).save_pretrained(path)
     return str(path)
+
+
+@pytest.fixture(scope="session")
+def tiny_retinanet(tmp_path_factory):
+    """A randomly initialized RetinaNet with small input size saved to disk."""
+    from deepforest.models.retinanet import RetinaNetHub
+
+    path = tmp_path_factory.mktemp("tiny-retinanet")
+    model = RetinaNetHub(
+        num_classes=1,
+        label_dict={"Tree": 0},
+        score_thresh=0.1,
+        min_size=128,
+        max_size=256,
+    )
+    model.save_pretrained(path)
+    return str(path)
+
+
+class DummyBoxModel(torch.nn.Module):
+    """Minimal module that implements DeepForest's box-detector interface."""
+
+    task: str = "box"
+
+    def __init__(
+        self,
+        num_classes: int = 1,
+        label_dict: dict | None = None,
+        score_thresh: float = 0.1,
+        nms_thresh: float = 0.05,
+    ):
+        super().__init__()
+        self.num_classes = num_classes
+        self.label_dict = label_dict or {"Tree": 0}
+        self.score_thresh = score_thresh
+        self.nms_thresh = nms_thresh
+        self.weight = torch.nn.Parameter(torch.ones(1))
+
+    def forward(self, images, targets=None):
+        device = self.weight.device
+        if self.training:
+            mean = sum(img.mean() for img in images) / max(len(images), 1)
+            loss = (mean * 0.0 + self.weight).square().sum()
+            return {
+                "classification": loss.to(device),
+                "bbox_regression": (loss * 0.5).to(device),
+            }
+        # Match untrained detector behavior: low-confidence box filtered at default score_thresh=0.1.
+        box_score = 0.05
+        if box_score < self.score_thresh:
+            empty = {
+                "boxes": torch.zeros((0, 4), device=device),
+                "scores": torch.zeros((0,), device=device),
+                "labels": torch.zeros((0,), dtype=torch.int64, device=device),
+            }
+            return [empty for _ in images]
+        return [
+            {
+                "boxes": torch.tensor([[10.0, 10.0, 50.0, 50.0]], device=device),
+                "scores": torch.tensor([box_score], device=device),
+                "labels": torch.tensor([0], dtype=torch.int64, device=device),
+            }
+            for _ in images
+        ]
+
+
+@pytest.fixture()
+def dummy_box_model():
+    """Dummy box detector for passing to deepforest(model=...)."""
+    return DummyBoxModel()

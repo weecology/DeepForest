@@ -18,11 +18,10 @@ SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 
 
 @pytest.fixture()
-def train_config(micro_detr, tmp_path):
+def train_config(tiny_retinanet, tmp_path):
     return load_config(
         overrides={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
+            "model": {"name": tiny_retinanet},
             "train": {
                 "epochs": 1,
                 "csv_file": get_data("OSBS_029.csv"),
@@ -90,7 +89,7 @@ def test_train_experiment_versions(train_config, tmp_path):
     assert versions[0].name != versions[1].name
 
 
-def test_cli_train_subcommand(micro_detr, tmp_path):
+def test_cli_train_subcommand(tiny_retinanet, tmp_path):
     data_csv = get_data("OSBS_029.csv")
     data_root = os.path.dirname(data_csv)
 
@@ -100,8 +99,7 @@ def test_cli_train_subcommand(micro_detr, tmp_path):
             SCRIPT,
             "train",
             "--disable-checkpoint",
-            "architecture=automodel",
-            f"model.name={micro_detr}",
+            f"model.name={tiny_retinanet}",
             f"log_root={tmp_path}",
             f"train.csv_file={data_csv}",
             f"train.root_dir={data_root}",
@@ -117,7 +115,7 @@ def test_cli_train_subcommand(micro_detr, tmp_path):
     assert result.returncode == 0
 
 
-def test_cli_train_experiment_name(micro_detr, tmp_path):
+def test_cli_train_experiment_name(tiny_retinanet, tmp_path):
     data_csv = get_data("OSBS_029.csv")
     data_root = os.path.dirname(data_csv)
 
@@ -128,8 +126,7 @@ def test_cli_train_experiment_name(micro_detr, tmp_path):
                 "--disable-checkpoint",
                 "--experiment-name",
                 "cli-test-name",
-                "architecture=automodel",
-                f"model.name={micro_detr}",
+                f"model.name={tiny_retinanet}",
                 f"log_root={tmp_path}",
                 f"train.csv_file={data_csv}",
                 f"train.root_dir={data_root}",

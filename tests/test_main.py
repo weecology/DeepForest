@@ -35,14 +35,13 @@ ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
 
 @pytest.fixture()
-def small_m(micro_detr, tmp_path):
-    """Lightweight isolated real model for training and plumbing tests."""
+def small_m(dummy_box_model, tmp_path):
+    """Lightweight isolated nn.Module for training and plumbing tests."""
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
     return main.deepforest(
+        model=dummy_box_model,
         config_args={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
             "batch_size": 2,
             "workers": 0,
             "log_root": str(tmp_path / "logs"),
@@ -87,50 +86,10 @@ def trainable_m(pretrained_tree_model, tmp_path):
     )
 
 
-@pytest.fixture(scope="module")
-def _untrained_retinanet_weights():
-    """Untrained RetinaNet weights with small input size for fast empty-prediction tests."""
-    from deepforest.models import retinanet
-
-    net = retinanet.RetinaNetHub(
-        backbone_weights=None,
-        num_classes=1,
-        label_dict={"Tree": 0},
-        score_thresh=0.1,
-        min_size=128,
-        max_size=256,
-    )
-    net.eval()
-    return net
-
-
-# A random-initialized RetinaNet that emits no detections at default score_thresh
+# A random-initialized lightweight RetinaNet that emits no detections at default score_thresh
 @pytest.fixture()
-def m_without_release(_untrained_retinanet_weights, tmp_path):
-    csv_file = get_data("example.csv")
-    root_dir = os.path.dirname(csv_file)
-    return main.deepforest(
-        model=_untrained_retinanet_weights,
-        config_args={
-            "model": {"name": None},
-            "num_classes": 1,
-            "label_dict": {"Tree": 0},
-            "batch_size": 2,
-            "workers": 0,
-            "log_root": str(tmp_path / "logs"),
-            "train": {
-                "csv_file": csv_file,
-                "root_dir": root_dir,
-                "fast_dev_run": True,
-                "epochs": 2,
-            },
-            "validation": {
-                "csv_file": csv_file,
-                "root_dir": root_dir,
-                "val_accuracy_interval": 1,
-            },
-        },
-    )
+def m_without_release(small_m):
+    return small_m
 
 
 @pytest.fixture()
@@ -238,7 +197,6 @@ def test_create_trainer_uses_runtime_config(monkeypatch):
 
 def test_load_model(small_m):
     imgpath = get_data("OSBS_029.png")
-    small_m.config.architecture = "retinanet"
     small_m.load_model("ethanwhite/df-test")
     boxes = small_m.predict_image(path=imgpath)
     assert not boxes.empty
@@ -322,10 +280,10 @@ def test_validate(m):
         ("automodel", "auto"),
     ],
 )
-def test_train_single(tmp_path, micro_detr, architecture, accelerator):
+def test_train_single(tmp_path, tiny_retinanet, tiny_detr, architecture, accelerator):
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
-    model_name = micro_detr if architecture == "automodel" else None
+    model_name = tiny_detr if architecture == "automodel" else tiny_retinanet
     m = main.deepforest(
         config_args={
             "architecture": architecture,
@@ -805,7 +763,7 @@ def test_over_score_thresh(m):
     assert m.model.score_thresh == high_thresh
     assert not m.model.score_thresh == original_score_thresh
 
-def test_logged_metrics(trainable_m, tmp_path):
+def test_logged_metrics(small_m, tmp_path):
     """Test that all expected metrics are logged during training."""
 
     # Create an empty frame using an existing test image
@@ -817,11 +775,11 @@ def test_logged_metrics(trainable_m, tmp_path):
     validation_df = pd.concat([empty_frame, ground_df])
     validation_df.to_csv(tmp_path / "validation.csv", index=False)
 
-    trainable_m.config.validation.csv_file = tmp_path / "validation.csv"
-    trainable_m.create_trainer()
-    trainable_m.trainer.fit(trainable_m)
+    small_m.config.validation.csv_file = tmp_path / "validation.csv"
+    small_m.create_trainer()
+    small_m.trainer.fit(small_m)
 
-    logged = trainable_m.trainer.logged_metrics
+    logged = small_m.trainer.logged_metrics
 
     # Torchmetrics + training metrics
     metrics = [
@@ -930,7 +888,7 @@ def test_existing_predict_dataloader(m):
                             ("stepLR", "StepLR"),
                           ("multistepLR", "MultiStepLR"),
                           ("reduceLROnPlateau", "ReduceLROnPlateau")])
-def test_configure_optimizers(scheduler, expected, micro_detr, tmp_path):
+def test_configure_optimizers(scheduler, expected, dummy_box_model, tmp_path):
     scheduler_config = {
         "type": scheduler,
         "params": {
@@ -957,8 +915,6 @@ def test_configure_optimizers(scheduler, expected, micro_detr, tmp_path):
     root_dir = os.path.dirname(annotations_file)
 
     config_args = {
-        "architecture": "automodel",
-        "model": {"name": micro_detr},
         "train": {
             "lr": 0.01,
             "scheduler": scheduler_config,
@@ -974,7 +930,7 @@ def test_configure_optimizers(scheduler, expected, micro_detr, tmp_path):
     }
 
     # Initialize a lightweight model with the config arguments
-    m = main.deepforest(config_args=config_args)
+    m = main.deepforest(model=dummy_box_model, config_args=config_args)
 
     opt_config = m.configure_optimizers()
     assert type(opt_config["lr_scheduler"]).__name__ == expected, (
@@ -1470,14 +1426,13 @@ def test_huggingface_model_loads_correct_label_dict():
     assert actual == expected, f"Expected {expected}, got {actual}"
 
 
-def test_existing_dataloader_end_to_end(micro_detr, tmp_path):
+def test_existing_dataloader_end_to_end(dummy_box_model, tmp_path):
     """Regression test for #1369 — verify training and validation
     complete one full pass when existing_train_dataloader and
     existing_val_dataloader are provided instead of csv_file."""
     m = main.deepforest(
+        model=dummy_box_model,
         config_args={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
             "batch_size": 2,
             "workers": 0,
             "log_root": str(tmp_path),

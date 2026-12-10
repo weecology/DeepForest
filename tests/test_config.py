@@ -10,13 +10,12 @@ from deepforest.conf import schema
 
 
 @pytest.fixture(scope="module")
-def small_model(micro_detr, tmp_path_factory):
-    """Lightweight real model for config and optimizer tests."""
+def small_model(tiny_retinanet, tmp_path_factory):
+    """Lightweight real RetinaNet model for config and optimizer tests."""
     csv_file = get_data("OSBS_029.csv")
     return main.deepforest(
         config_args={
-            "architecture": "automodel",
-            "model": {"name": micro_detr},
+            "model": {"name": tiny_retinanet},
             "train": {
                 "csv_file": csv_file,
                 "root_dir": os.path.dirname(csv_file),
@@ -57,11 +56,10 @@ def test_config_main_empty_config():
     m = main.deepforest(config=None)
     assert m.config.model.name == "weecology/deepforest-tree"
 
-def test_custom_config_file(tmp_path, micro_detr):
+def test_custom_config_file(tmp_path, tiny_retinanet):
     # Verify that we can use a custom config file which overrides the default
     config = {
-        "architecture": "automodel",
-        "model": {"name": micro_detr},
+        "model": {"name": tiny_retinanet},
         "num_classes": 1,
         "label_dict": {
             "foo": 0
