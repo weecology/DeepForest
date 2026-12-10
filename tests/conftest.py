@@ -111,15 +111,28 @@ def m(pretrained_tree_model, tmp_path, monkeypatch):
 
 
 @pytest.fixture(scope="session")
-def m_point(tmp_path_factory):
+def pretrained_point_model():
+    """Load the pretrained point model weights once per test session."""
+    return main.deepforest(config="point").model
+
+
+@pytest.fixture()
+def m_point(pretrained_point_model, tmp_path):
+    """Fresh deepforest wrapper sharing session-cached pretrained point weights.
+
+    Tests that mutate model weights (training) should deepcopy
+    pretrained_point_model instead of using this fixture.
+    """
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
+    pretrained_point_model.eval()
     return main.deepforest(
+        model=pretrained_point_model,
         config="point",
         config_args={
             "batch_size": 2,
             "workers": 0,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path / "logs"),
             "train": {
                 "csv_file": csv_file,
                 "root_dir": root_dir,

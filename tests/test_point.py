@@ -1,10 +1,11 @@
+import copy
 import os
 
 import pandas as pd
 import pytest
 import torch
 
-from deepforest import evaluate, get_data
+from deepforest import evaluate, get_data, main
 from deepforest.models.treeformer import TreeFormerModel
 
 
@@ -24,9 +25,15 @@ def point_model(m_point, tmp_path):
 
 
 @pytest.fixture(scope="module")
-def sample_point_prediction(m_point):
+def sample_point_prediction(pretrained_point_model, tmp_path_factory):
+    pretrained_point_model.eval()
+    m = main.deepforest(
+        model=pretrained_point_model,
+        config="point",
+        config_args={"log_root": str(tmp_path_factory.mktemp("logs"))},
+    )
     path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    return m_point.predict_image(path=path)
+    return m.predict_image(path=path)
 
 
 def test_point_prediction(sample_point_prediction):
@@ -63,7 +70,26 @@ def test_point_evaluation(sample_point_prediction):
     )
 
 # Test train
-def test_train_single(point_model):
+def test_train_single(pretrained_point_model, tmp_path):
+    csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
+    root_dir = os.path.dirname(csv_file)
+    point_model = main.deepforest(
+        model=copy.deepcopy(pretrained_point_model),
+        config="point",
+        config_args={
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": False,
+                "epochs": 1,
+            },
+            "validation": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+            },
+            "log_root": str(tmp_path),
+        },
+    )
     point_model.create_trainer(limit_train_batches=1)
     point_model.trainer.fit(point_model)
 
