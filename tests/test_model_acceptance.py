@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 import rasterio as rio
 import shapely
+import torch
 from PIL import Image
 from pytorch_lightning.loggers import TensorBoardLogger
 from shapely.geometry import Point
@@ -939,3 +940,39 @@ class TestTreeTrainAndHubAcceptance:
 
         actual = set(m.label_dict.keys())
         assert actual == expected, f"Expected {expected}, got {actual}"
+
+    def test_save_and_reload_checkpoint(self, trainable_m, tmp_path):
+        """Test that predictions are identical after saving and reloading a released model checkpoint."""
+        img_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
+        csv_file = get_data("OSBS_029.csv")
+        root_dir = os.path.dirname(csv_file)
+
+        trainable_m.config.train.csv_file = csv_file
+        trainable_m.config.train.root_dir = root_dir
+        trainable_m.config.train.fast_dev_run = True
+        trainable_m.config.validation.csv_file = csv_file
+        trainable_m.config.validation.root_dir = root_dir
+        trainable_m.create_trainer()
+        trainable_m.trainer.fit(trainable_m)
+        pred_after_train = trainable_m.predict_image(path=img_path)
+
+        checkpoint_path = str(tmp_path / "checkpoint.ckpt")
+        trainable_m.save_model(checkpoint_path)
+
+        loaded = main.deepforest.load_from_checkpoint(
+            checkpoint_path,
+            config_args={
+                "train": {"csv_file": csv_file, "root_dir": root_dir},
+                "validation": {"csv_file": csv_file, "root_dir": root_dir},
+            },
+        )
+        pred_after_reload = loaded.predict_image(path=img_path)
+
+        assert not pred_after_train.empty
+        assert not pred_after_reload.empty
+        assert trainable_m.config == loaded.config
+        sd_a, sd_b = trainable_m.model.state_dict(), loaded.model.state_dict()
+        assert sd_a.keys() == sd_b.keys()
+        for key in sd_a:
+            assert torch.equal(sd_a[key], sd_b[key]), f"Mismatch found in key: {key}"
+        pd.testing.assert_frame_equal(pred_after_train, pred_after_reload)
