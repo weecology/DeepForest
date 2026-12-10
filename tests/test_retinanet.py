@@ -43,6 +43,8 @@ def test_create_model(config, num_classes):
 
 
 def test_forward_empty(config):
+    config.num_classes = 1
+    config.label_dict = {"Tree": 0}
     r = retinanet.Model(config)
     model = r.create_model()
     model.transform.min_size = (128,)
@@ -54,6 +56,8 @@ def test_forward_empty(config):
 
 # Can we update parameters after training
 def test_maintain_parameters(config):
+    config.num_classes = 1
+    config.label_dict = {"Tree": 0}
     config.score_thresh = 0.4
     retinanet_model = retinanet.Model(config).create_model()
     retinanet_model.transform.min_size = (128,)
