@@ -1,6 +1,5 @@
 import math
 import os
-import shutil
 
 import pandas as pd
 import pytest
@@ -10,47 +9,70 @@ from deepforest import get_data, main
 
 pytestmark = pytest.mark.integration
 
+CUSTOM_LABEL_DICT = {"Object": 0}
+
+
+@pytest.fixture(scope="module")
+def object_label_csv(tmp_path_factory):
+    """OSBS_029 annotations relabeled with a non-default class name to test label_dict persistence."""
+    csv_file = get_data("OSBS_029.csv")
+    df = pd.read_csv(csv_file)
+    df["label"] = "Object"
+    out_path = tmp_path_factory.mktemp("data") / "OSBS_029_object.csv"
+    df.to_csv(out_path, index=False)
+    return str(out_path)
+
 
 def _base_config(
-    architecture, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder
+    architecture,
+    object_label_csv,
+    tmp_path_factory,
+    tiny_retinanet,
+    tiny_detr,
+    dinov3_encoder,
 ):
     model_name = {
         "retinanet": tiny_retinanet,
         "automodel": tiny_detr,
         "retinanet_dinov3": dinov3_encoder,
     }[architecture]
+    root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     return {
         "architecture": architecture,
         "model": {"name": model_name},
         "num_classes": 1,
-        "label_dict": {"Tree": 0},
+        "label_dict": dict(CUSTOM_LABEL_DICT),
         "train": {
-            "csv_file": get_data("OSBS_029.csv"),
-            "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
+            "csv_file": object_label_csv,
+            "root_dir": root_dir,
             "epochs": 1,
             "fast_dev_run": False,  # Required for multi-epoch testing
         },
         "validation": {
-            "csv_file": get_data("OSBS_029.csv"),
-            "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
+            "csv_file": object_label_csv,
+            "root_dir": root_dir,
         },
         "log_root": str(tmp_path_factory.mktemp("logs")),
     }
 
 
 class _ArchitectureCheckpointingBase:
-    """Per-architecture save/reload/resume checkpointing mechanics.
-
-    Subclassed per architecture so ``--dist loadscope`` schedules each
-    architecture onto its own worker in parallel.
-    """
+    """Per-architecture save/reload/resume checkpointing mechanics."""
 
     architecture: str
 
     @pytest.fixture
-    def config(self, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder):
+    def config(
+        self,
+        object_label_csv,
+        tmp_path_factory,
+        tiny_retinanet,
+        tiny_detr,
+        dinov3_encoder,
+    ):
         return _base_config(
             self.architecture,
+            object_label_csv,
             tmp_path_factory,
             tiny_retinanet,
             tiny_detr,
@@ -60,11 +82,17 @@ class _ArchitectureCheckpointingBase:
     @pytest.fixture(scope="class")
     @classmethod
     def trained_checkpoint(
-        cls, tmp_path_factory, tiny_retinanet, tiny_detr, dinov3_encoder
+        cls,
+        object_label_csv,
+        tmp_path_factory,
+        tiny_retinanet,
+        tiny_detr,
+        dinov3_encoder,
     ):
         """Train one 1-epoch checkpoint once per architecture class."""
         cfg = _base_config(
             cls.architecture,
+            object_label_csv,
             tmp_path_factory,
             tiny_retinanet,
             tiny_detr,
@@ -133,41 +161,19 @@ class _ArchitectureCheckpointingBase:
         assert loaded.config.architecture == self.architecture
         assert loaded.config.model.name == trained_checkpoint["hf_path"]
 
-    def test_checkpoint_label_dict(self, config, tmp_path):
-        """Test that the label dict is saved and loaded correctly from a checkpoint."""
-        csv_file = get_data("example.csv")
-        df = pd.read_csv(csv_file)
-        df["label"] = "Object"
-        df.to_csv(os.path.join(tmp_path, "example.csv"), index=False)
-
-        config["train"]["csv_file"] = os.path.join(tmp_path, "example.csv")
-        config["train"]["root_dir"] = os.path.dirname(csv_file)
-        config["train"]["fast_dev_run"] = True
-        config["validation"]["csv_file"] = os.path.join(tmp_path, "example.csv")
-        config["validation"]["root_dir"] = os.path.dirname(csv_file)
-        config["label_dict"] = {"Object": 0}
-
-        m = main.deepforest(config=config)
-        m.trainer.fit(m)
-
-        checkpoint_path = f"{tmp_path}/checkpoint.ckpt"
-        m.trainer.save_checkpoint(checkpoint_path)
-        m.model.save_pretrained(os.path.join(tmp_path, "hf_weights"))
-
-        loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
-        assert loaded.label_dict == {"Object": 0}
+    def test_checkpoint_label_dict(self, trained_checkpoint):
+        """Test that a custom label_dict is saved and loaded from both Lightning and HF checkpoints."""
+        loaded = main.deepforest.load_from_checkpoint(trained_checkpoint["ckpt_path"])
+        assert loaded.label_dict == CUSTOM_LABEL_DICT
         del loaded
 
         loaded_hf = main.deepforest(
             config={
-                "model": {"name": os.path.join(tmp_path, "hf_weights")},
+                "model": {"name": trained_checkpoint["hf_path"]},
                 "architecture": self.architecture,
             }
         )
-        assert loaded_hf.label_dict == {"Object": 0}
-
-        os.remove(checkpoint_path)
-        shutil.rmtree(os.path.join(tmp_path, "hf_weights"))
+        assert loaded_hf.label_dict == CUSTOM_LABEL_DICT
 
     def test_reload_multi_class(self, config, tmp_path):
         """Test reloading a multi-class model checkpoint."""
@@ -205,21 +211,21 @@ class _ArchitectureCheckpointingBase:
 class TestRetinaNetCheckpointing(_ArchitectureCheckpointingBase):
     architecture = "retinanet"
 
-    def test_save_and_reload_weights(self, config, tmp_path):
+    def test_save_and_reload_weights(self, config, trained_checkpoint, tmp_path):
         """Test saving and loading raw PyTorch state dict."""
-        img_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
+        img_path = get_data(path="OSBS_029.png")
 
-        config["train"]["fast_dev_run"] = True
-        config["score_thresh"] = 0.0
-        config["detections_per_img"] = 5
-        m = main.deepforest(config=config)
-        m.create_trainer()
-        m.trainer.fit(m)
+        m = main.deepforest.load_from_checkpoint(
+            trained_checkpoint["ckpt_path"],
+            config_args={"score_thresh": 0.0, "detections_per_img": 5},
+        )
         pred_after_train = m.predict_image(path=img_path)
 
         weights_path = f"{tmp_path}/weights.pt"
         torch.save(m.model.state_dict(), weights_path)
 
+        config["score_thresh"] = 0.0
+        config["detections_per_img"] = 5
         loaded = main.deepforest(config=config)
         loaded.model.load_state_dict(torch.load(weights_path, weights_only=True))
         pred_after_reload = loaded.predict_image(path=img_path)

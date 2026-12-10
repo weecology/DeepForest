@@ -162,3 +162,11 @@ def test_freeze_backbone(config, tiny_detr, freeze_backbone):
     backbone_trainable = any(p.requires_grad for p in backbone.parameters())
     assert backbone_trainable != freeze_backbone
     assert any(p.requires_grad for p in model.parameters())
+
+
+def test_automodel_check_model(config, tiny_detr):
+    class _TinyAutoModel(automodel.Model):
+        def create_model(self):
+            return super().create_model(tiny_detr)
+
+    _TinyAutoModel(config).check_model()

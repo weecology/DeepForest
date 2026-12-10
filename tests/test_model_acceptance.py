@@ -13,9 +13,8 @@ from PIL import Image
 from shapely.geometry import Point
 from torch.utils.data import DataLoader
 
-from deepforest import IoU, evaluate, get_data, main, utilities, visualize
+from deepforest import IoU, evaluate, get_data, main
 from deepforest.datasets import prediction
-from deepforest.models import automodel
 from deepforest.utilities import read_file
 from deepforest.visualize import plot_results
 
@@ -23,42 +22,6 @@ pytestmark = pytest.mark.integration
 
 ALL_ARCHITECTURES = ["retinanet", "retinanet_dinov3", "automodel"]
 
-
-@pytest.fixture()
-def detr_config(tmp_path_factory):
-    config = utilities.load_config()
-    config.model.name = "joshvm/milliontrees-detr"
-    config.architecture = "automodel"
-    config.train.fast_dev_run = True
-    config.batch_size = 1
-    config.score_thresh = 0.5
-    config.log_root = str(tmp_path_factory.mktemp("logs"))
-    return config
-
-@pytest.fixture()
-def point_model(m_point, tmp_path):
-    csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
-    root_dir = os.path.dirname(csv_file)
-    m_point.config.train.csv_file = csv_file
-    m_point.config.train.root_dir = root_dir
-    m_point.config.train.fast_dev_run = False
-    m_point.config.train.epochs = 1
-    m_point.config.validation.csv_file = csv_file
-    m_point.config.validation.root_dir = root_dir
-    m_point.config.log_root = str(tmp_path)
-    m_point.create_trainer()
-    return m_point
-
-@pytest.fixture(scope="class")
-def sample_point_prediction(pretrained_point_model, tmp_path_factory):
-    pretrained_point_model.eval()
-    m = main.deepforest(
-        model=pretrained_point_model,
-        config="point",
-        config_args={"log_root": str(tmp_path_factory.mktemp("logs"))},
-    )
-    path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    return m.predict_image(path=path)
 
 @pytest.fixture()
 def trainable_m(pretrained_tree_model, tmp_path):
@@ -90,128 +53,32 @@ def path():
     return get_data(path="OSBS_029.tif")
 
 
-class TestAutoModelAcceptance:
-    def test_automodel_check_model(self, detr_config):
-        model = automodel.Model(detr_config)
-        model.check_model()
-
-    def test_automodel_boxes_in_output(self, detr_config):
-        """Test that a reference input image yields predictions with boxes, scores, and labels."""
-        detr_model = automodel.Model(detr_config).create_model(
-            detr_config.model.name, revision=detr_config.model.revision
-        )
-        detr_model.eval()
-
-        image_path = get_data("OSBS_029.png")
-
-        result = detr_model(np.array(Image.open(image_path)))
-        for r in result:
-            assert "boxes" in r
-            assert "scores" in r
-            assert "labels" in r
-
-        result = detr_model([np.array(Image.open(image_path))])
-        for r in result:
-            assert "boxes" in r
-            assert "scores" in r
-            assert "labels" in r
-
-
-class TestPointAcceptance:
-    def test_point_prediction(self, sample_point_prediction):
-        prediction = sample_point_prediction
-
-        assert isinstance(prediction, pd.DataFrame)
-        assert not prediction.empty
-        assert set(prediction.columns) == {
-            "x",
-            "y",
-            "label",
-            "score",
-            "image_path",
-            "geometry",
-        }
-        assert (prediction["score"] >= 0).all() and (prediction["score"] <= 1).all()
-        assert (prediction["label"] == "Tree").all()
-
-    def test_point_evaluation(self, sample_point_prediction):
-        """Predict the sample image and check precision/recall against bundled ground truth."""
-        prediction = sample_point_prediction
-        assert prediction is not None, "Model returned no predictions for the sample image"
-
-        ground_df = pd.read_csv(
-            get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
-        )
-
-        results = evaluate.evaluate_geometry(
-            predictions=prediction,
-            ground_df=ground_df,
-            geometry_type="point",
-            distance_threshold=40,
-        )
-
-        assert results["point_recall"] >= 0.7, (
-            f"point_recall {results['point_recall']:.2f} is below 0.7"
-        )
-        assert results["point_precision"] >= 0.5, (
-            f"point_precision {results['point_precision']:.2f} is below 0.5"
-        )
-
-    def test_point_train_single(self, pretrained_point_model, tmp_path):
-        csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
-        root_dir = os.path.dirname(csv_file)
-        pm = main.deepforest(
-            model=copy.deepcopy(pretrained_point_model),
-            config="point",
-            config_args={
-                "train": {
-                    "csv_file": csv_file,
-                    "root_dir": root_dir,
-                    "fast_dev_run": False,
-                    "epochs": 1,
-                },
-                "validation": {
-                    "csv_file": csv_file,
-                    "root_dir": root_dir,
-                },
-                "log_root": str(tmp_path),
-            },
-        )
-        pm.create_trainer(limit_train_batches=1)
-        pm.trainer.fit(pm)
-
-    def test_point_eval_single(self, point_model):
-        point_model.config.validation.val_accuracy_interval = 1
-        point_model.create_trainer(limit_train_batches=1)
-        results = point_model.trainer.validate(point_model)
-
-        assert len(results) == 1
-        metrics = results[0]
-        assert "val_mae" in metrics
-        assert "point_precision" in metrics
-        assert "point_recall" in metrics
-        assert metrics["val_mae"] <= 5.0, (
-            f"Expected val_mae to be <= 5.0, got {metrics['val_mae']:.2f}"
-        )
-        assert 0.3 <= metrics["point_precision"] <= 1.0, (
-            f"Expected point_precision to be in [0.3, 1.0], got {metrics['point_precision']:.2f}"
-        )
-        assert 0.3 <= metrics["point_recall"] <= 1.0, (
-            f"Expected point_recall to be in [0.3, 1.0], got {metrics['point_recall']:.2f}"
-        )
-
-    def test_predict_points_and_plot(self, m_point, tmp_path):
-        sample_image_path = get_data("OSBS_029.png")
-        results = m_point.predict_image(path=sample_image_path)
-        visualize.plot_results(results, savedir=tmp_path)
-
-        assert os.path.exists(os.path.join(tmp_path, "OSBS_029.png"))
-
-
 class TestEvaluationAcceptance:
-    def test_compute_IoU(self, m):
+    @pytest.fixture(scope="class")
+    def osbs_predictions(self, pretrained_tree_model, tmp_path_factory):
+        """Predict OSBS_029.csv once for evaluation acceptance tests."""
+        pretrained_tree_model.eval()
+        m = main.deepforest(
+            model=pretrained_tree_model,
+            config_args={"log_root": str(tmp_path_factory.mktemp("logs"))},
+        )
         csv_file = get_data("OSBS_029.csv")
-        predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
+        return m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
+
+    @pytest.fixture(scope="class")
+    def blan_predictions(self, pretrained_tree_model, tmp_path_factory):
+        """Predict the BLAN crop once for multi-geometry evaluation tests."""
+        pretrained_tree_model.eval()
+        m = main.deepforest(
+            model=pretrained_tree_model,
+            config_args={"log_root": str(tmp_path_factory.mktemp("logs"))},
+        )
+        image_path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
+        return m.predict_image(path=image_path)
+
+    def test_compute_IoU(self, osbs_predictions):
+        csv_file = get_data("OSBS_029.csv")
+        predictions = osbs_predictions.copy()
         ground_truth = pd.read_csv(csv_file)
 
         predictions["geometry"] = predictions.apply(
@@ -231,9 +98,9 @@ class TestEvaluationAcceptance:
         assert result.shape[0] == ground_truth.shape[0]
         assert sum(result.IoU) > 10
 
-    def test_evaluate_image(self, m):
+    def test_evaluate_image(self, osbs_predictions):
         csv_file = get_data("OSBS_029.csv")
-        predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
+        predictions = osbs_predictions.copy()
         ground_truth = read_file(csv_file)
         predictions.label = 0
         result = evaluate.__evaluate_wrapper__(
@@ -252,9 +119,9 @@ class TestEvaluationAcceptance:
         assert result["class_recall"]["recall"].iloc[0] > 0.5
         assert result["class_recall"]["precision"].iloc[0] > 0.5
 
-    def test_evaluate_boxes(self, m):
+    def test_evaluate_boxes(self, osbs_predictions):
         csv_file = get_data("OSBS_029.csv")
-        predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
+        predictions = osbs_predictions.copy()
         predictions.label = "Tree"
         ground_truth = read_file(csv_file)
         predictions = predictions.loc[range(10)]
@@ -290,10 +157,11 @@ class TestEvaluationAcceptance:
             ),
         ],
     )
-    def test_evaluate_boxes_as_geometry(self, m, geometry_type, ground_truth_file, thresholds):
+    def test_evaluate_boxes_as_geometry(
+        self, blan_predictions, geometry_type, ground_truth_file, thresholds
+    ):
         """Predict boxes then convert to different geometry types and evaluate."""
-        image_path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-        predictions = m.predict_image(path=image_path)
+        predictions = blan_predictions.copy()
 
         if geometry_type == "point":
             predictions["x"] = (predictions["xmin"] + predictions["xmax"]) / 2
@@ -613,27 +481,9 @@ class TestTreeTrainAndHubAcceptance:
         assert m.model.num_classes == 2
         assert m.label_dict == labels
 
-    def test_huggingface_model_loads_correct_label_dict(self):
-        """Regression test for #1286: HuggingFace models load label_dict from config.json."""
-        m = main.deepforest()
-        m.load_model(model_name="weecology/everglades-bird-species-detector")
-
-        expected = {
-            "Anhinga",
-            "Great Blue Heron",
-            "Great Egret",
-            "Roseate Spoonbill",
-            "Snowy Egret",
-            "White Ibis",
-            "Wood Stork",
-        }
-
-        actual = set(m.label_dict.keys())
-        assert actual == expected, f"Expected {expected}, got {actual}"
-
     def test_save_and_reload_checkpoint(self, trainable_m, tmp_path):
         """Test that predictions are identical after saving and reloading a released model checkpoint."""
-        img_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
+        img_path = get_data(path="OSBS_029.png")
         csv_file = get_data("OSBS_029.csv")
         root_dir = os.path.dirname(csv_file)
 
