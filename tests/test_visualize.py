@@ -10,6 +10,7 @@ from PIL import Image
 from shapely import geometry
 
 from deepforest import get_data
+from deepforest import main
 from deepforest import utilities
 from deepforest import visualize
 
@@ -296,3 +297,23 @@ def test_convert_to_sv_format_label_mapping_is_sorted():
     # Bird sorts before Tree regardless of which appears first in the frame.
     assert list(result.class_id) == [1, 0, 1]
     assert list(result.data["class_name"]) == ['Tree', 'Bird', 'Tree']
+
+
+def test_predict_boxes_and_plot(dummy_box_model, tmp_path):
+    dummy_box_model.score_thresh = 0.0
+    m = main.deepforest(model=dummy_box_model, config_args={"log_root": str(tmp_path)})
+    sample_image_path = get_data("OSBS_029.png")
+    results = m.predict_image(path=sample_image_path)
+    visualize.plot_results(results, savedir=tmp_path)
+
+    assert os.path.exists(os.path.join(tmp_path, "OSBS_029.png"))
+
+
+def test_predict_tile_and_plot(dummy_box_model, tmp_path):
+    dummy_box_model.score_thresh = 0.0
+    m = main.deepforest(model=dummy_box_model, config_args={"log_root": str(tmp_path)})
+    sample_image_path = get_data("OSBS_029.png")
+    results = m.predict_tile(path=sample_image_path)
+    visualize.plot_results(results, savedir=tmp_path)
+
+    assert os.path.exists(os.path.join(tmp_path, "OSBS_029.png"))

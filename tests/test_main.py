@@ -1,24 +1,31 @@
 # Unit and plumbing tests for deepforest.main
+import copy
+import importlib.util
 import math
 import os
 import shutil
 import unittest.mock as mock
 
+import cv2
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+import rasterio as rio
 import shapely
 import torch
 from PIL import Image
 from pytorch_lightning import Trainer
 from pytorch_lightning.callbacks import Callback
+from pytorch_lightning.loggers import TensorBoardLogger
+from torch.utils.data import DataLoader
 
 from deepforest import get_data, main, model
 from deepforest.datasets import prediction
 from deepforest.metrics import RecallPrecision
 from deepforest.models.retinanet import RetinaNetHub
 from deepforest.utilities import format_geometry
+from deepforest.visualize import plot_results
 
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
@@ -976,3 +983,319 @@ def test_validation_interval_greater_than_epochs(small_m):
     assert "box_precision" not in small_m.trainer.logged_metrics
     assert "box_recall" not in small_m.trainer.logged_metrics
     assert "empty_frame_accuracy" not in small_m.trainer.logged_metrics
+
+
+@pytest.fixture()
+def big_file(tmp_path):
+    csv_file = get_data("OSBS_029.csv")
+    df = pd.read_csv(csv_file)
+
+    big_frame = []
+    for x in range(3):
+        img = Image.open(
+            "{}/{}".format(os.path.dirname(csv_file), df.image_path.unique()[0])
+        )
+        cv2.imwrite(str(tmp_path.joinpath(f"{x}.png")), np.array(img))
+        new_df = df.copy()
+        new_df.image_path = f"{x}.png"
+        big_frame.append(new_df)
+
+    big_frame = pd.concat(big_frame)
+    big_frame.to_csv(tmp_path / "annotations.csv")
+
+    return str(tmp_path / "annotations.csv")
+
+
+def test_tensorboard_logger(small_m, tmp_path):
+    if importlib.util.find_spec("tensorboard"):
+        annotations_file = get_data("testfile_deepforest.csv")
+        logger = TensorBoardLogger(save_dir=tmp_path)
+        small_m.config.train.csv_file = annotations_file
+        small_m.config.train.root_dir = os.path.dirname(annotations_file)
+        small_m.config.train.fast_dev_run = False
+        small_m.config.validation.csv_file = annotations_file
+        small_m.config.validation.root_dir = os.path.dirname(annotations_file)
+        small_m.config.validation.val_accuracy_interval = 1
+        small_m.config.train.epochs = 1
+        small_m.config.log_root = str(tmp_path)
+
+        small_m.create_trainer(
+            logger=logger, limit_train_batches=1, limit_val_batches=1
+        )
+        small_m.trainer.fit(small_m)
+
+        assert "box_precision" in small_m.trainer.logged_metrics
+        assert "box_recall" in small_m.trainer.logged_metrics
+        assert any(tmp_path.rglob("events.out.tfevents.*"))
+    else:
+        print("TensorBoard is not installed. Skipping test_tensorboard_logger.")
+
+
+def test_evaluate_on_epoch_interval(small_m):
+    small_m.config.validation.val_accuracy_interval = 1
+    small_m.config.train.epochs = 1
+    small_m.create_trainer()
+    small_m.trainer.fit(small_m)
+    assert "box_precision" in small_m.trainer.logged_metrics
+    assert "box_recall" in small_m.trainer.logged_metrics
+
+
+def test_validate(small_m):
+    small_m.trainer = None
+    before = copy.deepcopy(small_m)
+    small_m.create_trainer()
+    small_m.trainer.validate(small_m)
+    for p1, p2 in zip(before.named_parameters(), small_m.named_parameters()):
+        assert p1[1].ne(p2[1]).sum() == 0
+
+
+def test_predict_image_fromarray(small_m):
+    small_m.model.score_thresh = 0.0
+    image_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
+
+    with pytest.raises(TypeError):
+        image = Image.open(image_path)
+        small_m.predict_image(image=image)
+
+    image = np.array(Image.open(image_path).convert("RGB"))
+    with pytest.warns(
+        UserWarning, match="Image type is uint8, transforming to float32"
+    ):
+        prediction_df = small_m.predict_image(image=image)
+
+    assert isinstance(prediction_df, pd.DataFrame)
+    assert set(prediction_df.columns) == {
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "label",
+        "score",
+        "geometry",
+    }
+    assert not hasattr(prediction_df, "root_dir")
+
+
+def test_predict_big_file(small_m, big_file):
+    small_m.model.score_thresh = 0.0
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+    df = small_m.predict_file(csv_file=big_file, root_dir=os.path.dirname(big_file))
+    assert set(df.columns) == {
+        "label",
+        "score",
+        "image_path",
+        "geometry",
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+    }
+
+
+def test_predict_small_file(small_m):
+    small_m.model.score_thresh = 0.0
+    csv_file = get_data("OSBS_029.csv")
+    df = small_m.predict_file(csv_file, root_dir=os.path.dirname(csv_file))
+    assert set(df.columns) == {
+        "label",
+        "score",
+        "image_path",
+        "geometry",
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+    }
+
+
+def test_batch_prediction(small_m, path):
+    small_m.model.score_thresh = 0.0
+    ds = prediction.SingleImage(path=path, patch_overlap=0.1, patch_size=300)
+    dl = DataLoader(ds, batch_size=3)
+
+    predictions = []
+    for batch in dl:
+        batch_predictions = small_m.predict_batch(batch)
+        predictions.extend(batch_predictions)
+
+    assert len(predictions) == len(ds)
+    for image_pred in predictions:
+        assert isinstance(image_pred, pd.DataFrame)
+        assert "label" in image_pred.columns
+        assert "score" in image_pred.columns
+        assert "geometry" in image_pred.columns
+
+
+def test_predict_tile_projected(small_m, path):
+    """project=True should return predictions projected into the raster's CRS."""
+    small_m.model.score_thresh = 0.0
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+
+    prediction_df = small_m.predict_tile(
+        path=path, patch_size=300, patch_overlap=0, project=True
+    )
+
+    assert isinstance(prediction_df, gpd.GeoDataFrame)
+    assert prediction_df.crs is not None
+
+    with rio.open(path) as src:
+        assert prediction_df.crs == src.crs
+        raster_bounds = shapely.geometry.box(*src.bounds)
+
+    assert prediction_df.geometry.intersects(raster_bounds).all()
+
+
+def test_predict_tile_serial_single(small_m):
+    small_m.model.score_thresh = 0.0
+    path1 = get_data("OSBS_029.png")
+    path2 = get_data("SOAP_031.png")
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+    prediction_df = small_m.predict_tile(
+        path=[path1, path2],
+        patch_size=300,
+        patch_overlap=0,
+        dataloader_strategy="batch",
+    )
+    assert prediction_df.image_path.unique().tolist() == [
+        os.path.basename(path1),
+        os.path.basename(path2),
+    ]
+
+    prediction_1 = prediction_df[prediction_df.image_path == os.path.basename(path1)]
+    prediction_1.root_dir = os.path.dirname(path1)
+    prediction_2 = prediction_df[prediction_df.image_path == os.path.basename(path2)]
+    prediction_2.root_dir = os.path.dirname(path2)
+
+    plot_results(prediction_1, show=False)
+    plot_results(prediction_2, show=False)
+
+
+def test_predict_tile_batch_uses_global_image_indices(small_m, tmp_path):
+    """Batch strategy must assign image_path using global dataset indices, not batch position."""
+    small_m.model.score_thresh = 0.0
+    source = get_data("OSBS_029.png")
+    num_images = 3
+    paths = []
+    for i in range(num_images):
+        dest = tmp_path / f"image_{i}.png"
+        shutil.copy(source, dest)
+        paths.append(str(dest))
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+    prediction_df = small_m.predict_tile(
+        path=paths,
+        patch_size=400,
+        patch_overlap=0,
+        dataloader_strategy="batch",
+    )
+    unique_paths = prediction_df.image_path.unique().tolist()
+    assert len(unique_paths) == num_images
+    expected_basenames = sorted(os.path.basename(p) for p in paths)
+    assert sorted(unique_paths) == expected_basenames
+
+
+def test_predict_tile_equivalence(small_m):
+    small_m.model.score_thresh = 0.0
+    tile_path = get_data("test_tiled.tif")
+    in_memory_prediction = small_m.predict_tile(
+        path=tile_path, patch_size=300, patch_overlap=0, dataloader_strategy="single"
+    )
+    not_in_memory_prediction = small_m.predict_tile(
+        path=tile_path, patch_size=300, patch_overlap=0, dataloader_strategy="window"
+    )
+
+    assert len(in_memory_prediction) == len(not_in_memory_prediction)
+
+
+def test_predict_tile_from_array(small_m, path):
+    small_m.model.score_thresh = 0.0
+    image = np.array(Image.open(path))
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+    prediction_df = small_m.predict_tile(image=image, patch_size=300)
+
+    assert not prediction_df.empty
+
+
+def test_predict_tile_with_crop_model(small_m):
+    small_m.model.score_thresh = 0.0
+    image_path = get_data("SOAP_061.png")
+    crop_model = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
+    crop_model.create_model(num_classes=2, pretrained=False)
+    crop_model.label_dict = {"Dead": 0, "Alive": 1}
+    crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
+
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+    result = small_m.predict_tile(
+        path=image_path,
+        patch_size=400,
+        patch_overlap=0.05,
+        iou_threshold=0.15,
+        crop_model=crop_model,
+    )
+
+    assert isinstance(result, pd.DataFrame)
+    assert set(result.columns) == {
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "label",
+        "score",
+        "cropmodel_label",
+        "geometry",
+        "cropmodel_score",
+        "image_path",
+    }
+
+    labels = list(crop_model.label_dict)
+    assert result.cropmodel_label.isin(labels).all()
+
+
+def test_predict_tile_with_multiple_crop_models(small_m):
+    small_m.model.score_thresh = 0.0
+    image_path = get_data("SOAP_061.png")
+    cm1 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    cm1.create_model(num_classes=2, pretrained=False)
+    cm1.label_dict = {"Dead": 0, "Alive": 1}
+    cm1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
+    cm2 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
+    cm2.create_model(num_classes=3, pretrained=False)
+    cm2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
+    cm2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
+    crop_models = [cm1, cm2]
+
+    small_m.config.train.fast_dev_run = False
+    small_m.create_trainer()
+    result = small_m.predict_tile(
+        path=image_path,
+        patch_size=400,
+        patch_overlap=0.05,
+        iou_threshold=0.15,
+        crop_model=crop_models,
+    )
+
+    assert isinstance(result, pd.DataFrame)
+
+    expected_cols = {
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "label",
+        "score",
+        "geometry",
+        "image_path",
+    }
+    for i in range(len(crop_models)):
+        expected_cols.add(f"cropmodel_label_{i}")
+        expected_cols.add(f"cropmodel_score_{i}")
+
+    assert set(result.columns) == expected_cols
+    assert not result.empty
