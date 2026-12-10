@@ -383,7 +383,7 @@ def test_reload_multi_class(config, tmp_path):
 
 def test_load_config_missing_field(trained_checkpoint_factory, tmp_path):
     """Test that checkpoints load successfully when they're missing fields added to the schema."""
-    base_ckpt = trained_checkpoint_factory("retinanet")["ckpt_path"]
+    base_ckpt = trained_checkpoint_factory("automodel")["ckpt_path"]
     checkpoint_path = tmp_path / "checkpoint.pl"
     shutil.copy(base_ckpt, checkpoint_path)
 
@@ -398,7 +398,7 @@ def test_load_config_missing_field(trained_checkpoint_factory, tmp_path):
 
 def test_config_additional_field(trained_checkpoint_factory, tmp_path):
     """Test that checkpoints with extra fields not in schema still load successfully."""
-    base_ckpt = trained_checkpoint_factory("retinanet")["ckpt_path"]
+    base_ckpt = trained_checkpoint_factory("automodel")["ckpt_path"]
     checkpoint_path = tmp_path / "checkpoint.pl"
     shutil.copy(base_ckpt, checkpoint_path)
 
@@ -413,7 +413,7 @@ def test_config_additional_field(trained_checkpoint_factory, tmp_path):
 
 def test_load_checkpoint_with_dictconfig(trained_checkpoint_factory, tmp_path):
     """Test that we can load an older checkpoint with a DictConfig in it."""
-    info = trained_checkpoint_factory("retinanet")
+    info = trained_checkpoint_factory("automodel")
     base_ckpt = info["ckpt_path"]
     expected_config = info["model_config"]
     checkpoint_path = tmp_path / "checkpoint.pl"
