@@ -4,7 +4,7 @@ from deepforest.model import CropModel
 
 
 BOX_MODELS = [
-    ("weecology/deepforest-bird", "retinanet"),
+    ("weecology/deepforest-bird", "retinanet_dinov3"),
     ("weecology/deepforest-tree", "retinanet"),
     ("weecology/deepforest-tree-dinov3", "retinanet_dinov3"),
     ("weecology/deepforest-livestock", "retinanet"),
