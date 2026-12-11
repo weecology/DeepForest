@@ -78,8 +78,8 @@ jobs:
       - name: Run model acceptance and checkpoint tests with coverage
         timeout-minutes: 15
         env:
-          OMP_NUM_THREADS: "1"
-        run: uv run pytest -v -n 4 --dist loadfile -m "integration" --cov=src/deepforest --cov-append --cov-report=xml --cov-report=term-missing -o tmp_path_retention_policy=none tests/
+          OMP_NUM_THREADS: "2"
+        run: uv run pytest -v -n 2 --dist loadfile -m "integration" --cov=src/deepforest --cov-append --cov-report=xml --cov-report=term-missing -o tmp_path_retention_policy=none tests/
 
       # Upload once to avoid duplicate upload requests across the matrix.
       - name: Upload coverage to Codecov
