@@ -1,27 +1,27 @@
 import os
-import subprocess
-import sys
-from importlib.resources import files
 
 import pandas as pd
 import pytest
 
 from deepforest import get_data
-from deepforest.utilities import load_config
+from deepforest.scripts import cli
 from deepforest.scripts.evaluate import evaluate
-
-SCRIPT = files("deepforest.scripts").joinpath("cli.py")
+from deepforest.utilities import load_config
 
 
 @pytest.fixture()
-def evaluate_config():
+def evaluate_config(tiny_retinanet, tmp_path):
     return load_config(
         overrides={
+            "model": {"name": tiny_retinanet},
+            "score_thresh": 0.0,
+            "detections_per_img": 5,
+            "log_root": str(tmp_path),
             "validation": {
                 "csv_file": get_data("OSBS_029.csv"),
                 "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
             },
-        }
+        },
     )
 
 
@@ -67,15 +67,19 @@ def test_evaluate_uses_validation_csv_from_config(evaluate_config, tmp_path):
     assert len(results) > 0
 
 
-def test_evaluate_uses_root_dir_from_config(tmp_path):
+def test_evaluate_uses_root_dir_from_config(tiny_retinanet, tmp_path):
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
     config = load_config(
         overrides={
+            "model": {"name": tiny_retinanet},
+            "score_thresh": 0.0,
+            "detections_per_img": 5,
+            "log_root": str(tmp_path),
             "validation": {
                 "root_dir": root_dir,
             },
-        }
+        },
     )
     output_path = tmp_path / "results.csv"
     evaluate(config, ground_truth=csv_file, root_dir=None, output_path=str(output_path))
@@ -84,10 +88,17 @@ def test_evaluate_uses_root_dir_from_config(tmp_path):
     assert len(results) > 0
 
 
-def test_evaluate_saves_predictions(tmp_path):
+def test_evaluate_saves_predictions(tiny_retinanet, tmp_path):
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
-    config = load_config()
+    config = load_config(
+        overrides={
+            "model": {"name": tiny_retinanet},
+            "score_thresh": 0.0,
+            "detections_per_img": 5,
+            "log_root": str(tmp_path),
+        },
+    )
     predictions_path = tmp_path / "saved_predictions.csv"
     evaluate(
         config,
@@ -102,28 +113,26 @@ def test_evaluate_saves_predictions(tmp_path):
     assert len(predictions) > 0
 
 
-def test_cli_evaluate_subcommand(tmp_path):
+def test_cli_evaluate_subcommand(tiny_retinanet, tmp_path):
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
     output_path = tmp_path / "cli_eval.csv"
 
-    result = subprocess.run(
+    cli.main(
         [
-            sys.executable,
-            SCRIPT,
             "evaluate",
             csv_file,
             "--root-dir",
             root_dir,
             "-o",
             str(output_path),
+            f"model.name={tiny_retinanet}",
+            "score_thresh=0.0",
+            "detections_per_img=5",
+            f"log_root={tmp_path}",
             f"validation.csv_file={csv_file}",
             f"validation.root_dir={root_dir}",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
+        ]
     )
 
-    assert result.returncode == 0
     assert output_path.exists()

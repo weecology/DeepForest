@@ -1,27 +1,27 @@
 import os
-import subprocess
-import sys
-from importlib.resources import files
 
 import pandas as pd
 import pytest
 
 from deepforest import get_data
-from deepforest.utilities import load_config
+from deepforest.scripts import cli
 from deepforest.scripts.predict import predict
-
-SCRIPT = files("deepforest.scripts").joinpath("cli.py")
+from deepforest.utilities import load_config
 
 
 @pytest.fixture()
-def predict_config():
+def predict_config(tiny_retinanet, tmp_path):
     return load_config(
         overrides={
+            "model": {"name": tiny_retinanet},
+            "score_thresh": 0.0,
+            "detections_per_img": 5,
+            "log_root": str(tmp_path),
             "validation": {
                 "csv_file": get_data("OSBS_029.csv"),
                 "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
             },
-        }
+        },
     )
 
 
@@ -38,6 +38,7 @@ def test_predict_single_image(predict_config, tmp_path):
     df = pd.read_csv(output_path)
     assert not df.empty
 
+
 def test_predict_tile_image(predict_config, tmp_path):
     # Test tiled prediction
     output_path = tmp_path / "predictions.csv"
@@ -45,7 +46,7 @@ def test_predict_tile_image(predict_config, tmp_path):
         predict_config,
         input_path=get_data("australia.tif"),
         output_path=str(output_path),
-        mode="tile"
+        mode="tile",
     )
 
     assert output_path.exists()
@@ -59,16 +60,20 @@ def test_predict_missing_input_raises():
         predict(config)
 
 
-def test_predict_csv_uses_root_dir_from_config(tmp_path):
+def test_predict_csv_uses_root_dir_from_config(tiny_retinanet, tmp_path):
     # Test that when input is a CSV file and no root_dir is provided, the function uses config.validation.root_dir as root_dir
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
     config = load_config(
         overrides={
+            "model": {"name": tiny_retinanet},
+            "score_thresh": 0.0,
+            "detections_per_img": 5,
+            "log_root": str(tmp_path),
             "validation": {
                 "root_dir": root_dir,
             },
-        }
+        },
     )
     output_path = tmp_path / "predictions.csv"
     predict(config, input_path=csv_file, output_path=str(output_path), mode="csv")
@@ -77,16 +82,20 @@ def test_predict_csv_uses_root_dir_from_config(tmp_path):
     assert not df.empty
 
 
-def test_predict_csv_infers_root(tmp_path):
+def test_predict_csv_infers_root(tiny_retinanet, tmp_path):
     # Test that when input is a CSV file and no root_dir is provided, the function uses the CSV directory as root_dir
     csv_file = get_data("OSBS_029.csv")
     config = load_config(
         overrides={
+            "model": {"name": tiny_retinanet},
+            "score_thresh": 0.0,
+            "detections_per_img": 5,
+            "log_root": str(tmp_path),
             "validation": {
                 "csv_file": csv_file,
                 "root_dir": None,
-            }
-        }
+            },
+        },
     )
     output_path = tmp_path / "predictions.csv"
     predict(config, input_path=csv_file, output_path=str(output_path), mode="csv")
@@ -105,28 +114,31 @@ def test_predict_with_plot(predict_config, tmp_path, monkeypatch):
     monkeypatch.setattr("deepforest.scripts.predict.plot_results", mock_plot_results)
 
     output_path = tmp_path / "predictions.csv"
-    predict(predict_config, input_path=get_data("OSBS_029.png"), output_path=str(output_path), plot=True)
+    predict(
+        predict_config,
+        input_path=get_data("OSBS_029.png"),
+        output_path=str(output_path),
+        plot=True,
+    )
     assert output_path.exists()
     assert len(plot_called) == 1
 
 
-def test_cli_predict_subcommand(tmp_path):
+def test_cli_predict_subcommand(tiny_retinanet, tmp_path):
     image_path = get_data("OSBS_029.png")
     output_path = tmp_path / "predictions.csv"
 
-    result = subprocess.run(
+    cli.main(
         [
-            sys.executable,
-            SCRIPT,
             "predict",
             image_path,
             "-o",
             str(output_path),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
+            f"model.name={tiny_retinanet}",
+            "score_thresh=0.0",
+            "detections_per_img=5",
+            f"log_root={tmp_path}",
+        ]
     )
 
-    assert result.returncode == 0
     assert output_path.exists()

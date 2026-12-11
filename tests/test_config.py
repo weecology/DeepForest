@@ -1,17 +1,71 @@
-from omegaconf import OmegaConf
 import os
+import shutil
+
 import pytest
 import torch
 import yaml
+from omegaconf import OmegaConf
 
-from deepforest import main, get_data, utilities
+from deepforest import get_data, main, utilities
 from deepforest.conf import schema
-from deepforest.model import CropModel
+
+
+@pytest.fixture(scope="module")
+def tiny_detr_checkpoint(tiny_detr, tmp_path_factory):
+    """Save one lightweight DETR checkpoint once for config/schema reload unit tests."""
+    csv_file = get_data("OSBS_029.csv")
+    root_dir = os.path.dirname(csv_file)
+    log_root = str(tmp_path_factory.mktemp("ckpt_logs"))
+    cfg = {
+        "architecture": "automodel",
+        "model": {"name": tiny_detr},
+        "num_classes": 1,
+        "label_dict": {"Tree": 0},
+        "train": {
+            "csv_file": csv_file,
+            "root_dir": root_dir,
+            "epochs": 1,
+            "fast_dev_run": False,
+        },
+        "validation": {
+            "csv_file": csv_file,
+            "root_dir": root_dir,
+        },
+        "log_root": log_root,
+    }
+    m = main.deepforest(config=cfg)
+    m.trainer.fit(m)
+    ckpt_path = f"{log_root}/pretrain.ckpt"
+    m.save_model(ckpt_path)
+    return {
+        "config": cfg,
+        "ckpt_path": ckpt_path,
+        "model_config": m.config,
+        "label_dict": dict(m.label_dict),
+        "numeric_to_label_dict": dict(m.numeric_to_label_dict),
+        "score_thresh": m.config.score_thresh,
+    }
+
+
+@pytest.fixture()
+def small_model(dummy_box_model, tmp_path):
+    """Lightweight model for config and optimizer tests."""
+    csv_file = get_data("OSBS_029.csv")
+    return main.deepforest(
+        model=dummy_box_model,
+        config_args={
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": os.path.dirname(csv_file),
+                "fast_dev_run": True,
+            },
+            "log_root": str(tmp_path / "logs"),
+        },
+    )
 
 
 # Test that the default configuration can be correctly loaded into the schema template.
 def test_default_config_schema():
-
     # Schema + config
     base = OmegaConf.structured(schema.Config)
     config_path = get_data("config.yaml")
@@ -21,68 +75,35 @@ def test_default_config_schema():
 
     assert isinstance(config, type(base))
 
-def test_config_main_dictconfig():
+
+def test_config_main_dictconfig(dummy_box_model):
     base = OmegaConf.structured(schema.Config)
-    m = main.deepforest(config=base)
+    m = main.deepforest(model=dummy_box_model, config=base)
     assert m.config.model.name == "weecology/deepforest-tree"
 
-def test_config_main_empty_config():
-    m = main.deepforest(config=None)
+
+def test_config_main_empty_config(dummy_box_model):
+    m = main.deepforest(model=dummy_box_model, config=None)
     assert m.config.model.name == "weecology/deepforest-tree"
 
-def test_custom_config_file(tmp_path):
+
+def test_custom_config_file(tmp_path, tiny_retinanet):
     # Verify that we can use a custom config file which overrides the default
     config = {
-        'label_dict': {
-            'foo': 0
-        }
+        "model": {"name": tiny_retinanet},
+        "num_classes": 1,
+        "label_dict": {"foo": 0},
+        "log_root": str(tmp_path),
     }
 
     config_path = tmp_path / "custom-config.yaml"
-    with open(config_path, 'w') as fp:
+    with open(config_path, "w") as fp:
         yaml.dump(config, fp)
 
-    m = main.deepforest(config = str(config_path))
-    assert 'foo' in m.config.label_dict
-    assert 'Tree' not in m.config.label_dict
+    m = main.deepforest(config=str(config_path))
+    assert "foo" in m.config.label_dict
+    assert "Tree" not in m.config.label_dict
 
-
-def test_load_config_missing_field(m, tmp_path):
-    """Test that checkpoints load successfully when they're
-    missing fields added to the schema
-    """
-    # Calling fit/predict etc. is required before save_model
-    m.predict_tile(get_data("SOAP_061.png"))
-    checkpoint_path = tmp_path / "checkpoint.pl"
-    m.save_model(checkpoint_path)
-
-    # Load the checkpoint and remove "batch size"
-    checkpoint = torch.load(checkpoint_path)
-    saved_config = checkpoint['hyper_parameters']['config']
-    del saved_config['batch_size']
-    torch.save(checkpoint, checkpoint_path)
-
-    # Load the checkpoint
-    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
-    assert isinstance(loaded.config.batch_size, int)
-
-def test_config_additional_field(m, tmp_path):
-    """Test that checkpoints with extra fields not in schema still load successfully,
-    such as added config items in newer versions of DeepForest.
-    """
-    m.predict_tile(get_data("SOAP_061.png"))
-    checkpoint_path = tmp_path / "checkpoint.pl"
-    m.save_model(checkpoint_path)
-
-    # Load the checkpoint and add a field not in the current schema
-    checkpoint = torch.load(checkpoint_path)
-    saved_config = checkpoint['hyper_parameters']['config']
-    saved_config['new_flag'] = 'test_value'
-    torch.save(checkpoint, checkpoint_path)
-
-    # Load the checkpoint
-    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
-    assert loaded.config.new_flag == 'test_value'
 
 def test_strict_mode_rejects_unknown_fields():
     """Test that strict mode rejects configs with unknown fields."""
@@ -94,62 +115,125 @@ def test_strict_mode_rejects_unknown_fields():
     with pytest.raises(omegaconf_errors.ConfigKeyError):
         utilities.load_config(overrides=config_with_unknown_field, strict=True)
 
-def test_load_checkpoint_with_dictconfig(m, tmp_path):
-    """Test that we can load an older checkpoint with a DictConfig in it.
-    """
-    m.predict_tile(get_data("SOAP_061.png"))
-    checkpoint_path = tmp_path / "checkpoint.pl"
-    m.save_model(checkpoint_path)
-
-    # Load the checkpoint and replace the config dict with a DictConfig
-    checkpoint = torch.load(checkpoint_path, weights_only=False)
-    saved_config = checkpoint['hyper_parameters']['config']
-    checkpoint['hyper_parameters']['config'] = OmegaConf.create(saved_config)
-    torch.save(checkpoint, checkpoint_path)
-
-    # Load the checkpoint with "unsafe" weights_only
-    loaded = main.deepforest.load_from_checkpoint(checkpoint_path, weights_only=False)
-    assert loaded.config == m.config
-
-    # Check if we save + reload, this gets fixed.
-    loaded.predict_tile(get_data("SOAP_061.png"))
-    loaded.save_model(checkpoint_path)
-    fixed = main.deepforest.load_from_checkpoint(checkpoint_path)
-    assert fixed.config == m.config
-
 
 @pytest.mark.parametrize("optimizer_type,optimizer_class", [
     ("Adam", "Adam"),
     ("AdamW", "AdamW"),
     ("SGD", "SGD"),
 ])
-def test_configure_optimizer_types(optimizer_type, optimizer_class, tmp_path):
-    annotations_file = get_data("testfile_deepforest.csv")
-    root_dir = os.path.dirname(annotations_file)
-
-    m = main.deepforest(config_args={
-        "train": {
-            "csv_file": annotations_file,
-            "root_dir": root_dir,
-            "fast_dev_run": True,
-            "optimizer": {"type": optimizer_type},
-        },
-        "log_root": str(tmp_path),
-    })
-    result = m.configure_optimizers()
+def test_configure_optimizer_types(small_model, monkeypatch, optimizer_type, optimizer_class):
+    monkeypatch.setattr(small_model.config.train.optimizer, "type", optimizer_type)
+    result = small_model.configure_optimizers()
     optimizer = result if not isinstance(result, dict) else result["optimizer"]
     assert type(optimizer).__name__ == optimizer_class
 
 
-def test_configure_optimizers_unknown_optimizer():
-    m = main.deepforest()
-    m.config.train.optimizer.type = "unknown_optimizer"
+def test_configure_optimizers_unknown_optimizer(small_model, monkeypatch):
+    monkeypatch.setattr(small_model.config.train.optimizer, "type", "unknown_optimizer")
     with pytest.raises(ValueError, match="Unknown optimizer type"):
-        m.configure_optimizers()
+        small_model.configure_optimizers()
 
 
-def test_configure_optimizers_unknown_scheduler():
-    m = main.deepforest()
-    m.config.train.scheduler.type = "unknown_scheduler"
+def test_configure_optimizers_unknown_scheduler(small_model, monkeypatch):
+    monkeypatch.setattr(small_model.config.train.scheduler, "type", "unknown_scheduler")
     with pytest.raises(ValueError, match="Unknown scheduler type"):
-        m.configure_optimizers()
+        small_model.configure_optimizers()
+
+
+def test_load_from_checkpoint_with_overrides(tiny_detr_checkpoint):
+    """Test that config_args can override saved config when loading from checkpoint."""
+    info = tiny_detr_checkpoint
+
+    new_batch_size = 4
+    new_epochs = 15
+    loaded = main.deepforest.load_from_checkpoint(
+        info["ckpt_path"],
+        weights_only=True,
+        config_args={
+            "batch_size": new_batch_size,
+            "score_thresh": 0.9,
+            "train": {"epochs": new_epochs},
+        },
+    )
+
+    assert loaded.config.batch_size == new_batch_size
+    assert loaded.config.train.epochs == new_epochs
+    assert loaded.config.score_thresh != info["score_thresh"]
+    assert loaded.config.score_thresh == 0.9
+    assert loaded.config.architecture == "automodel"
+
+
+def test_load_from_checkpoint_with_config_dict(tiny_detr_checkpoint):
+    """Test that a full config dict can be passed directly when loading from checkpoint."""
+    info = tiny_detr_checkpoint
+    cfg = info["config"]
+
+    modified_config = utilities.load_config(
+        overrides={
+            "architecture": cfg["architecture"],
+            "batch_size": 8,
+            "train": {"epochs": 20},
+            "model": {"name": cfg["model"]["name"]},
+            "label_dict": cfg["label_dict"],
+            "num_classes": cfg["num_classes"],
+        }
+    )
+
+    loaded = main.deepforest.load_from_checkpoint(
+        info["ckpt_path"], weights_only=True, config=modified_config
+    )
+
+    assert loaded.config.batch_size == 8
+    assert loaded.config.train.epochs == 20
+    assert loaded.config.architecture == "automodel"
+    assert loaded.label_dict == info["label_dict"]
+    assert loaded.numeric_to_label_dict == info["numeric_to_label_dict"]
+
+
+def test_load_config_missing_field(tiny_detr_checkpoint, tmp_path):
+    """Test that checkpoints load successfully when missing fields added to the schema."""
+    checkpoint_path = tmp_path / "checkpoint.pl"
+    shutil.copy(tiny_detr_checkpoint["ckpt_path"], checkpoint_path)
+
+    checkpoint = torch.load(checkpoint_path)
+    saved_config = checkpoint["hyper_parameters"]["config"]
+    del saved_config["batch_size"]
+    torch.save(checkpoint, checkpoint_path)
+
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
+    assert isinstance(loaded.config.batch_size, int)
+
+
+def test_config_additional_field(tiny_detr_checkpoint, tmp_path):
+    """Test that checkpoints with extra fields not in schema still load successfully."""
+    checkpoint_path = tmp_path / "checkpoint.pl"
+    shutil.copy(tiny_detr_checkpoint["ckpt_path"], checkpoint_path)
+
+    checkpoint = torch.load(checkpoint_path)
+    saved_config = checkpoint["hyper_parameters"]["config"]
+    saved_config["new_flag"] = "test_value"
+    torch.save(checkpoint, checkpoint_path)
+
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
+    assert loaded.config.new_flag == "test_value"
+
+
+def test_load_checkpoint_with_dictconfig(tiny_detr_checkpoint, tmp_path):
+    """Test that we can load an older checkpoint with a DictConfig in it."""
+    info = tiny_detr_checkpoint
+    expected_config = info["model_config"]
+    checkpoint_path = tmp_path / "checkpoint.pl"
+    shutil.copy(info["ckpt_path"], checkpoint_path)
+
+    checkpoint = torch.load(checkpoint_path, weights_only=False)
+    saved_config = checkpoint["hyper_parameters"]["config"]
+    checkpoint["hyper_parameters"]["config"] = OmegaConf.create(saved_config)
+    torch.save(checkpoint, checkpoint_path)
+
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path, weights_only=False)
+    assert loaded.config == expected_config
+
+    loaded.trainer.fit(loaded)
+    loaded.save_model(checkpoint_path)
+    fixed = main.deepforest.load_from_checkpoint(checkpoint_path)
+    assert fixed.config == expected_config

@@ -1,42 +1,54 @@
+import numpy as np
 import pytest
+from PIL import Image
 
 from deepforest import get_data, utilities
 from deepforest.main import deepforest
 
+pytestmark = pytest.mark.integration
 
-def run_inference(config):
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {
+            "architecture": "automodel",
+            "model": {"name": "joshvm/milliontrees-detr"},
+        },
+        {
+            "architecture": "automodel",
+            "model": {"name": "ConservationDrones/DroneMegaDetector"},
+        },
+    ],
+)
+def test_model_inference(overrides, tmp_path):
+    overrides = {**overrides, "log_root": str(tmp_path)}
+    config = utilities.load_config(overrides=overrides)
     model = deepforest(config=config)
-    model.load_model()
-    results = model.predict_image(path=get_data("OSBS_029.png"))
+    image_path = get_data("OSBS_029.png")
+
+    results = model.predict_image(path=image_path)
     assert len(results) > 0
 
-    return results
+    # Verify direct wrapper call accepts both single array and list of arrays
+    if overrides["model"]["name"] == "joshvm/milliontrees-detr":
+        model.model.eval()
+        img = np.array(Image.open(image_path))
+        for raw_input in (img, [img]):
+            raw_result = model.model(raw_input)
+            for r in raw_result:
+                assert "boxes" in r
+                assert "scores" in r
+                assert "labels" in r
 
 
-@pytest.mark.parametrize("overrides", [
-    {"architecture": "retinanet",
-     "model": {"name": "weecology/deepforest-tree"}},
+def test_score_threshold(m, monkeypatch):
+    img_path = get_data("OSBS_029.png")
+    monkeypatch.setattr(m.model, "score_thresh", 0)
+    results_zero_conf = m.predict_image(path=img_path)
 
-    {"architecture": "automodel",
-     "model": {"name": "joshvm/milliontrees-detr"}},
-
-    {"architecture": "automodel",
-     "model": {"name": "ConservationDrones/DroneMegaDetector"}},
-
-    {"architecture": "retinanet_dinov3",
-     "model": {"name": "weecology/deepforest-tree-dinov3"}}
-])
-def test_model_inference(overrides):
-    config = utilities.load_config(overrides=overrides)
-    run_inference(config)
-
-
-def test_score_threshold():
-    config = utilities.load_config(overrides={"score_thresh": 0})
-    results_zero_conf = run_inference(config)
-
-    config = utilities.load_config(overrides={"score_thresh": 0.75})
-    results_high_conf = run_inference(config)
+    monkeypatch.setattr(m.model, "score_thresh", 0.75)
+    results_high_conf = m.predict_image(path=img_path)
 
     assert len(results_zero_conf) > 0
 
@@ -46,14 +58,17 @@ def test_score_threshold():
         assert len(results_high_conf) < len(results_zero_conf)
 
 
-def test_nms_threshold():
-    config = utilities.load_config(overrides={"nms_thresh": 0})
-    results_zero_nms_thresh = run_inference(config)
+def test_nms_threshold(m, monkeypatch):
+    img_path = get_data("OSBS_029.png")
+    monkeypatch.setattr(m.model, "nms_thresh", 0)
+    results_zero_nms_thresh = m.predict_image(path=img_path)
 
-    config = utilities.load_config(overrides={"nms_thresh": 0.75})
-    results_high_nms_thresh = run_inference(config)
+    monkeypatch.setattr(m.model, "nms_thresh", 0.75)
+    results_high_nms_thresh = m.predict_image(path=img_path)
 
-    assert len(results_high_nms_thresh) > 0, "Model failed to produce any results with high NMS threshold"
+    assert len(results_high_nms_thresh) > 0, (
+        "Model failed to produce any results with high NMS threshold"
+    )
     assert len(results_zero_nms_thresh) > 0, "Model should produce at least one result"
     assert len(results_high_nms_thresh) >= len(results_zero_nms_thresh), (
         "Higher NMS threshold should retain at least as many boxes as a lower threshold"

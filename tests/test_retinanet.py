@@ -30,24 +30,25 @@ def test_retinanet(config):
     assert r
 
 
-def retinanet_check_model(config):
-    r = retinanet.Model(config)
-    r.check_model()
-
-
 @pytest.mark.parametrize("num_classes", [1, 2, 10])
 def test_create_model(config, num_classes):
     config.num_classes = num_classes
     config.label_dict = {f"{i}": i for i in range(num_classes)}
     retinanet_model = retinanet.Model(config).create_model()
+    retinanet_model.transform.min_size = (128,)
+    retinanet_model.transform.max_size = 256
     retinanet_model.eval()
-    x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    x = [torch.rand(3, 128, 160), torch.rand(3, 160, 128)]
+    _ = retinanet_model(x)
 
 
 def test_forward_empty(config):
+    config.num_classes = 1
+    config.label_dict = {"Tree": 0}
     r = retinanet.Model(config)
     model = r.create_model()
+    model.transform.min_size = (128,)
+    model.transform.max_size = 256
     image, targets = _make_empty_sample()
     loss = model(image, targets)
     assert torch.equal(loss["bbox_regression"], torch.tensor(0.))
@@ -55,18 +56,22 @@ def test_forward_empty(config):
 
 # Can we update parameters after training
 def test_maintain_parameters(config):
+    config.num_classes = 1
+    config.label_dict = {"Tree": 0}
     config.score_thresh = 0.4
     retinanet_model = retinanet.Model(config).create_model()
+    retinanet_model.transform.min_size = (128,)
+    retinanet_model.transform.max_size = 256
     assert retinanet_model.score_thresh == config.score_thresh
     retinanet_model.eval()
-    x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    x = [torch.rand(3, 128, 160), torch.rand(3, 160, 128)]
+    _ = retinanet_model(x)
     assert retinanet_model.score_thresh == config.score_thresh
 
     retinanet_model.score_thresh = 0.9
     retinanet_model.eval()
-    x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    x = [torch.rand(3, 128, 160), torch.rand(3, 160, 128)]
+    _ = retinanet_model(x)
     assert retinanet_model.score_thresh == 0.9
 
 def test_retinanet_override_class(tmpdir):
