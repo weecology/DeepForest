@@ -1,6 +1,6 @@
 # Developer's Guide
 
-Depends on Python 3.10+
+Depends on Python 3.11+
 
 ## Getting started
 
