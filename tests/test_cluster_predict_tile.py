@@ -33,10 +33,10 @@ def _build_predict_tile_command(output_path: Path) -> list[str]:
         f"--nodes={nnodes}",
         f"--ntasks-per-node={gpus_per_node}",
         "bash",
-        "-lc",
+        "-c",
         (
             f"set -euo pipefail && cd {shlex.quote(str(repo_root))} && "
-            f"uv run python tests/cluster_predict_tile_driver.py "
+            f"python tests/cluster_predict_tile_driver.py "
             f"--input-path {shlex.quote(tile_path)} "
             f"--output-path {shlex.quote(str(output_path))} "
             f"--model-name {shlex.quote(str(model_name))} "
