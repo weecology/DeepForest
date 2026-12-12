@@ -22,6 +22,11 @@ env/
 logs/*
 .venv/
 lightning_logs*
+HPC/reports/
+deepforest-*.out
+deepforest-*.err
+cluster_test_outputs/
+cluster_tile_outputs/
 public/
 tests/__pycache__
 tests/data/*
