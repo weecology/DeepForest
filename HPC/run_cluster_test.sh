@@ -75,10 +75,11 @@ case "${CASE}" in
         ;;
     predict)
         JOB_DESC="multi-node bird predict"
-        CONDA_ENV_NAME="${CONDA_ENV_NAME:-predict}"
+        CONDA_ENV_NAME="${CONDA_ENV_NAME:-mypredict}"
         LAUNCH_STYLE="pytest"
         export DEEPFOREST_HPC_PREDICT_CSV="${DEEPFOREST_HPC_PREDICT_CSV:-${DEFAULT_BIRD_ROOT}/test_split_patch_600.csv}"
         export DEEPFOREST_HPC_ROOT_DIR="${DEEPFOREST_HPC_ROOT_DIR:-${DEFAULT_BIRD_ROOT}}"
+        export DEEPFOREST_HPC_PREDICT_MODEL_NAME="${DEEPFOREST_HPC_PREDICT_MODEL_NAME:-weecology/deepforest-bird}"
         export DEEPFOREST_HPC_NNODES="${DEEPFOREST_HPC_NNODES:-${SLURM_NNODES:-2}}"
         export DEEPFOREST_HPC_OUTPUT_DIR="${DEEPFOREST_HPC_OUTPUT_DIR:-${REPO_ROOT}/cluster_test_outputs}"
         mkdir -p "${DEEPFOREST_HPC_OUTPUT_DIR}"
@@ -88,7 +89,7 @@ case "${CASE}" in
         ;;
     predict_tile)
         JOB_DESC="multi-node tiled predict"
-        CONDA_ENV_NAME="${CONDA_ENV_NAME:-predict}"
+        CONDA_ENV_NAME="${CONDA_ENV_NAME:-mypredict}"
         LAUNCH_STYLE="pytest"
         export DEEPFOREST_HPC_NNODES="${DEEPFOREST_HPC_NNODES:-${SLURM_NNODES:-2}}"
         export DEEPFOREST_HPC_OUTPUT_DIR="${DEEPFOREST_HPC_OUTPUT_DIR:-${REPO_ROOT}/cluster_tile_outputs}"
@@ -165,11 +166,7 @@ case "${LAUNCH_STYLE}" in
             python -m pytest "${PYTEST_ARGS[@]}"
         ;;
     pytest)
-        if command -v uv &>/dev/null; then
-            uv run pytest "${PYTEST_ARGS[@]}"
-        else
-            python -m pytest "${PYTEST_ARGS[@]}"
-        fi
+        python -m pytest "${PYTEST_ARGS[@]}"
         ;;
     *)
         echo "Unknown LAUNCH_STYLE: ${LAUNCH_STYLE}"
