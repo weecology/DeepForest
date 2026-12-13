@@ -1,10 +1,13 @@
 import os
 
+import pandas as pd
 from omegaconf import DictConfig
 
 from deepforest import distributed, utilities
 from deepforest.main import deepforest
 from deepforest.visualize import plot_results
+
+EMPTY_COLUMNS = ["image_path", "xmin", "ymin", "xmax", "ymax", "label", "score"]
 
 
 def predict(
@@ -74,6 +77,15 @@ def predict(
         )
     else:
         raise ValueError(f"Invalid prediction mode: {mode}. Pick one of single/tile/csv.")
+
+    if res is None or res.empty:
+        m.print("No predictions were made.")
+        if output_path is not None and distributed.is_global_zero(m.trainer):
+            if os.path.dirname(output_path):
+                os.makedirs(os.path.dirname(output_path), exist_ok=True)
+            if not output_path.endswith((".shp", ".gpkg")):
+                pd.DataFrame(columns=EMPTY_COLUMNS).to_csv(output_path, index=False)
+        return
 
     if output_path is not None and distributed.is_global_zero(m.trainer):
         if os.path.dirname(output_path):

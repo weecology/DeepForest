@@ -130,3 +130,19 @@ def test_cli_predict_subcommand(tmp_path):
 
     assert result.returncode == 0
     assert output_path.exists()
+
+
+def test_predict_no_detections_writes_empty_csv(predict_config, tmp_path, monkeypatch):
+    from deepforest.main import deepforest
+
+    monkeypatch.setattr(deepforest, "predict_image", lambda self, *a, **k: None)
+    output_path = tmp_path / "predictions.csv"
+    predict(
+        predict_config,
+        input_path=get_data("OSBS_029.png"),
+        output_path=str(output_path),
+    )
+
+    df = pd.read_csv(output_path)
+    assert df.empty
+    assert "xmin" in df.columns
