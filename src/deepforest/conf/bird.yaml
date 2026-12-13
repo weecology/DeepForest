@@ -10,13 +10,13 @@ workers: 8
 batch_size: 32
 
 # Model Architecture
-architecture: 'retinanet'
+architecture: 'retinanet_dinov3'
 score_thresh: 0.1
 
 # Set model name to None to initialize from scratch
 model:
     name: 'weecology/deepforest-bird'
-    revision: 'refs/pr/5'
+    revision: 'main'
 
 # Trainer precision. Override to 16-mixed for faster training, 32-true for full precision.
 precision: 16-mixed
