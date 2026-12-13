@@ -92,7 +92,7 @@ def main():
     # Evaluate subcommand
     evaluate_parser = subparsers.add_parser(
         "evaluate",
-        help="Run evaluation on ground truth annotations. Use --predictions-csv to provide existing predictions, or omit to generate them.",
+        help="Run evaluation on ground truth annotations.",
         epilog="Any remaining arguments <key>=<value> will be passed to Hydra to override the current config.",
     )
     evaluate_parser.add_argument(
@@ -106,8 +106,13 @@ def main():
     )
 
     evaluate_parser.add_argument(
+        "--predictions",
+        "--predictions-csv",
+        help="Path to existing predictions CSV (omit to generate predictions)",
+    )
+    evaluate_parser.add_argument(
         "--save-predictions",
-        help="Path to save generated predictions CSV (only used when --predictions is not provided)",
+        help="Path to save generated predictions CSV (only used during inference)",
     )
     evaluate_parser.add_argument(
         "-o", "--output", help="Path to save evaluation metrics summary CSV"
@@ -164,6 +169,7 @@ def main():
             root_dir=args.root_dir,
             output_path=args.output,
             save_predictions=args.save_predictions,
+            predictions=args.predictions,
         )
 
     elif args.command == "config":

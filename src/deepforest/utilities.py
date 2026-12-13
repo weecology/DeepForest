@@ -650,10 +650,10 @@ def __pandas_to_geodataframe__(df: pd.DataFrame):
         geom_type = determine_geometry_type(df)
         if geom_type == "box":
             df["geometry"] = shapely.box(
-                df["xmin"].to_numpy(),
-                df["ymin"].to_numpy(),
-                df["xmax"].to_numpy(),
-                df["ymax"].to_numpy(),
+                df["xmin"].to_numpy(dtype=float),
+                df["ymin"].to_numpy(dtype=float),
+                df["xmax"].to_numpy(dtype=float),
+                df["ymax"].to_numpy(dtype=float),
             )
         elif geom_type == "polygon":
             df["geometry"] = gpd.GeoSeries.from_wkt(df["polygon"])
