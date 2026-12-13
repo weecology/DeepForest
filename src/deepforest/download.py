@@ -142,8 +142,9 @@ async def download_ArcGIS_REST(
 ):
     """Fetch data from a web server using geographic boundaries and save it as
     a GeoTIFF file. This function is used to download data from an ArcGIS REST
-    service, not WMTS or WMS services. Example url: https://gis.calgary.ca/arcg
-    is/rest/services/pub_Orthophotos/CurrentOrthophoto/ImageServer/
+    service, not WMTS or WMS services. The Calgary orthophoto service is one example.
+
+    https://gis.calgary.ca/arcgis/rest/services/pub_Orthophotos/CurrentOrthophoto/ImageServer/
 
     Args:
         semaphore: Async semaphore for concurrency control
@@ -178,7 +179,7 @@ async def download_ArcGIS_REST(
 
         asyncio.run(main())
 
-    For more details on the function usage, refer to https://deepforest.readthedocs.io/en/latest/annotation.html.
+    For more details on the function usage, refer to https://deepforest.readthedocs.io/en/latest/user_guide/13_annotation.html.
     """
 
     params = {"f": "json"}

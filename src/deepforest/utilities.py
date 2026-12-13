@@ -773,7 +773,7 @@ def read_file(
             raise ValueError(
                 f"File type {input} not supported. "
                 "DeepForest currently supports .csv, .shp, .gpkg, .xml, and .json files. "
-                "See https://deepforest.readthedocs.io/en/latest/annotation.html "
+                "See https://deepforest.readthedocs.io/en/latest/user_guide/13_annotation.html "
             )
     elif isinstance(input, gpd.GeoDataFrame):
         gdf = input.copy(deep=True)

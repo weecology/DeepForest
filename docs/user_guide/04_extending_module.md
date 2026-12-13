@@ -1,8 +1,8 @@
 # Extending the deepforest module
 
-DeepForest is a pytorch lightning module. This means that any of the class methods can be extended or overwritten. See pytorch lightning's [extensive documentation](https://pytorch-lightning.readthedocs.io/en/latest/starter/introduction_guide.html).
+DeepForest is a pytorch lightning module. This means that any of the class methods can be extended or overwritten. See pytorch lightning's [extensive documentation](https://lightning.ai/docs/pytorch/stable/home/introduction).
 
-Here is a quick example. Suppose you want to log the training metrics, which is not done by default. We could overwrite the [training_step](https://pytorch-lightning.readthedocs.io/en/latest/common/lightning_module.html?highlight=training_step#training-loop). See an example of pytorch lightning logging [here](https://pytorch-lightning.readthedocs.io/en/latest/common/loggers.html).
+Here is a quick example. Suppose you want to log the training metrics, which is not done by default. We could overwrite the [training_step](https://pytorch-lightning.readthedocs.io/en/latest/common/lightning_module.html?highlight=training_step#training-loop). See an example of pytorch lightning logging [here](https://lightning.ai/docs/pytorch/stable/reference/extensions/logging).
 
 We can subclass the main deepforest module, use super() to init all the normal class methods, and then just overwrite the method we would like to change.
 
