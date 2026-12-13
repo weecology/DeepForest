@@ -147,7 +147,7 @@ Number of workers to perform asynchronous data generation during model training.
 
 ### devices
 
-The number of cpus/gpus to use during model training. Deepforest has been tested on up to 8 gpu and follows a [pytorch lightning module](https://pytorch-lightning.readthedocs.io/en/stable/advanced/multi_gpu.html?highlight=multi%20gpu), which means it can inherit any of the scaling functionality from this library, including TPU support.
+The number of cpus/gpus to use during model training. Deepforest has been tested on up to 8 gpu and follows a [pytorch lightning module](https://lightning.ai/docs/pytorch/stable/reference/accelerators/gpu_intermediate), which means it can inherit any of the scaling functionality from this library, including TPU support.
 
 ### accelerator
 

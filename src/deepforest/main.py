@@ -513,7 +513,7 @@ class deepforest(pl.LightningModule):
             a dataloader or a empty iterable.
         """
         # The preferred route for skipping validation is now (pl-2.0) an empty list,
-        # see https://github.com/Lightning-AI/lightning/issues/17154
+        # see https://github.com/Lightning-AI/pytorch-lightning/issues/17154
         loader = []
 
         if self.existing_val_dataloader:
