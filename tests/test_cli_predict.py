@@ -60,16 +60,27 @@ def test_predict_missing_input_raises():
         predict(config)
 
 
-@pytest.mark.parametrize("result", [None, pd.DataFrame()])
-def test_predict_no_detections(predict_config, tmp_path, monkeypatch, result):
-    """Empty detections produce a readable CSV and skip the requested plot."""
+@pytest.fixture()
+def prediction_model(monkeypatch):
     model = Mock()
     model.model.task = "box"
-    model.predict_image.return_value = result
+    model.trainer.is_global_zero = True
+    model.predict_image.return_value = None
     monkeypatch.setattr("deepforest.scripts.predict.deepforest", lambda config: model)
+    return model
+
+
+@pytest.fixture()
+def plot_results_mock(monkeypatch):
     plot = Mock()
     monkeypatch.setattr("deepforest.scripts.predict.plot_results", plot)
+    return plot
 
+
+@pytest.mark.parametrize("result", [None, pd.DataFrame()])
+def test_predict_no_detections(predict_config, tmp_path, prediction_model, plot_results_mock, result):
+    """Empty detections produce a readable CSV and skip the requested plot."""
+    prediction_model.predict_image.return_value = result
     output = tmp_path / "predictions.csv"
     predict(predict_config, input_path="scene.png", output_path=str(output), plot=True)
 
@@ -78,8 +89,39 @@ def test_predict_no_detections(predict_config, tmp_path, monkeypatch, result):
     assert list(predictions.columns) == [
         "xmin", "ymin", "xmax", "ymax", "label", "score", "geometry", "image_path"
     ]
-    model.print.assert_called_once_with("No detections in scene.png")
-    plot.assert_not_called()
+    prediction_model.print.assert_called_once_with("No detections in scene.png")
+    plot_results_mock.assert_not_called()
+
+
+def test_predict_no_detections_without_output(predict_config, prediction_model, plot_results_mock):
+    predict(predict_config, input_path="scene.png", plot=True)
+
+    prediction_model.print.assert_called_once_with("No detections in scene.png")
+    plot_results_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("suffix", [".shp", ".gpkg"])
+def test_predict_no_detections_skips_spatial_export(
+    predict_config, tmp_path, prediction_model, plot_results_mock, suffix
+):
+    output = tmp_path / f"predictions{suffix}"
+    predict(predict_config, input_path="scene.png", output_path=str(output), plot=True)
+
+    assert not output.exists()
+    prediction_model.print.assert_any_call(f"Skipping spatial export to {output}")
+    plot_results_mock.assert_not_called()
+
+
+def test_predict_skips_output_on_secondary_rank(
+    predict_config, tmp_path, prediction_model, plot_results_mock
+):
+    prediction_model.trainer.is_global_zero = False
+    prediction_model.predict_image.return_value = pd.DataFrame({"score": [0.9]})
+    output = tmp_path / "predictions.csv"
+    predict(predict_config, input_path="scene.png", output_path=str(output), plot=True)
+
+    assert not output.exists()
+    plot_results_mock.assert_not_called()
 
 
 def test_predict_csv_uses_root_dir_from_config(tmp_path):
