@@ -122,6 +122,24 @@ The image shows that the speed of the predict_tile function is related to the st
 The _predict_tile_ function is sensitive to _patch_size_, especially when using the prebuilt model on new data.
 We encourage users to experiment with various patch sizes. For 0.1m data, 400-800px per window is appropriate, but it will depend on the density of tree plots. For coarser resolution tiles, >800px patch sizes have been effective.
 
+### Non-max suppression
+
+Non-max suppression (NMS) keeps the highest-scoring box when predictions overlap past an intersection-over-union (IoU) threshold. Lowering the threshold removes more overlapping boxes, while raising it keeps more. `predict_tile` runs NMS in two steps:
+
+1. **Within each window**, using `nms_thresh` (default `0.05`). Set this via `config_args` when creating the model.
+2. **Across windows**, using `predict_tile`'s `iou_threshold` argument (default `0.15`) to remove duplicate boxes where patches overlap.
+
+```python
+from deepforest import get_data, main
+
+# Keep crowns that overlap by up to IoU 0.3
+model = main.deepforest(config_args={"nms_thresh": 0.3})
+path = get_data("OSBS_029.tif")
+boxes = model.predict_tile(path, patch_size=300, patch_overlap=0.25, iou_threshold=0.3)
+```
+
+Because either step can drop overlapping boxes, raise both thresholds to keep more overlapping crowns in a dense canopy, or lower `iou_threshold` if you see duplicate boxes along window edges. `predict_image` and `predict_file` only use `nms_thresh`, so `iou_threshold` does not apply to them.
+
 ## Predict a directory of using a csv file using model.predict_file
 
 For a list of images with annotations in a csv file, the `predict_file` function will return a dataframe with the predicted bounding boxes for each image as a single dataframe. This is useful for making predictions on a large number of images that have ground truth annotations.
