@@ -76,6 +76,8 @@ class deepforest(pl.LightningModule):
 
         if self.model is None:
             self.create_model()
+        else:
+            self._record_config_thresholds()
 
         # Create a default trainer.
         self.create_trainer()
@@ -161,6 +163,7 @@ class deepforest(pl.LightningModule):
         self.model = model_class.Model(config=self.config).create_model(
             pretrained=model_name, revision=revision
         )
+        self._record_config_thresholds()
 
         self.config.num_classes = self.model.num_classes
         self.set_labels(self.model.label_dict)
@@ -209,6 +212,7 @@ class deepforest(pl.LightningModule):
         if self.config.model.name is None or initialize_model:
             model_class = self._import_architecture()
             self.model = model_class.Model(config=self.config).create_model()
+            self._record_config_thresholds()
             self.set_labels(self.config.label_dict)
         else:
             self.load_model()
@@ -566,6 +570,35 @@ class deepforest(pl.LightningModule):
         )
         return loader
 
+    _THRESHOLD_ATTRS = ("score_thresh", "nms_thresh", "detections_per_img")
+
+    def _record_config_thresholds(self):
+        """Remember the config thresholds the current model was created with.
+
+        Used by ``_sync_model_thresholds`` to detect thresholds that
+        were changed in the config after the model was created.
+        """
+        self._synced_thresholds = {
+            attr: getattr(self.config, attr, None) for attr in self._THRESHOLD_ATTRS
+        }
+
+    def _sync_model_thresholds(self):
+        """Apply thresholds changed in the config to the model.
+
+        ``score_thresh``, ``nms_thresh`` and ``detections_per_img`` are
+        passed to the model when it is created, so changing them in the
+        config afterwards would otherwise have no effect. Only values
+        that changed in the config are copied, so thresholds set
+        directly on the model are kept.
+        """
+        for attr in self._THRESHOLD_ATTRS:
+            value = getattr(self.config, attr, None)
+            if value is None or not hasattr(self.model, attr):
+                continue
+            if value != self._synced_thresholds.get(attr):
+                setattr(self.model, attr, value)
+                self._synced_thresholds[attr] = value
+
     def predict_image(
         self, image: np.ndarray | None = None, path: str | None = None, crop_model=None
     ):
@@ -719,7 +752,7 @@ class deepforest(pl.LightningModule):
             pd.DataFrame, geopandas.GeoDataFrame, or tuple: Predictions dataframe with or without geometry, or (predictions, crops) tuple.
         """
         self.model.eval()
-        self.model.nms_thresh = self.config.nms_thresh
+        self._sync_model_thresholds()
 
         # Check if path or image is provided
         if dataloader_strategy == "single":
@@ -955,6 +988,7 @@ class deepforest(pl.LightningModule):
 
         # In eval model, return predictions to calculate prediction metrics
         self.model.eval()
+        self._sync_model_thresholds()
         with torch.no_grad():
             preds = self.model.forward(images, targets)
 
@@ -1113,6 +1147,7 @@ class deepforest(pl.LightningModule):
             return []
 
         self.model.eval()
+        self._sync_model_thresholds()
         with torch.no_grad():
             preds = self.model.forward(images)
 

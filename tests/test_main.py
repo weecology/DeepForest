@@ -1504,3 +1504,26 @@ def test_validation_interval_greater_than_epochs(m):
     assert "box_precision" not in m.trainer.logged_metrics
     assert "box_recall" not in m.trainer.logged_metrics
     assert "empty_frame_accuracy" not in m.trainer.logged_metrics
+
+
+def test_config_thresholds_update_after_load(m):
+    """Changing prediction thresholds in the config after the model is created
+    should affect predictions, as documented in the configuration guide."""
+    path = get_data("OSBS_029.png")
+    m.create_trainer()
+
+    m.config.score_thresh = 0.1
+    low = m.predict_image(path=path)
+    assert m.model.score_thresh == 0.1
+
+    m.config.score_thresh = 0.5
+    m.config.nms_thresh = 0.2
+    m.config.detections_per_img = 10
+    high = m.predict_image(path=path)
+
+    assert m.model.score_thresh == 0.5
+    assert m.model.nms_thresh == 0.2
+    assert m.model.detections_per_img == 10
+    assert high is None or high.score.min() >= 0.5
+    assert high is None or len(high) <= 10
+    assert low is not None and len(low) > (0 if high is None else len(high))
