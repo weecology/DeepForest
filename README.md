@@ -9,6 +9,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.2538143.svg)](https://doi.org/10.5281/zenodo.2538143)
 [![Python Version](https://img.shields.io/badge/python-%3E%3D3.11%2C%20%3C3.15-blue.svg)](https://www.python.org/downloads/)
 [![Citations](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/weecology/DeepForest/refs/heads/main/citation_count.json)](https://scholar.google.com/scholar?hl=en&as_sdt=40005&sciodt=0,10&cites=4018186955550406830&scipsc=&q=)
+[![Open in Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue)](https://huggingface.co/spaces/weecology/deepforest-demo)
 
 ![](www/MEE_Figure4.png)
 ![](www/example_predictions_small.png)
