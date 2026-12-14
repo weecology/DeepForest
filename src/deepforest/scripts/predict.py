@@ -1,5 +1,6 @@
 import os
 
+import pandas as pd
 from omegaconf import DictConfig
 
 from deepforest import distributed, utilities
@@ -75,7 +76,34 @@ def predict(
     else:
         raise ValueError(f"Invalid prediction mode: {mode}. Pick one of single/tile/csv.")
 
-    if output_path is not None and distributed.is_global_zero(m.trainer):
+    if not distributed.is_global_zero(m.trainer):
+        return
+
+    if res is None or res.empty:
+        m.print(f"No detections in {input_path}")
+        if output_path is None:
+            return
+        if output_path.endswith((".shp", ".gpkg")):
+            m.print(f"Skipping spatial export to {output_path}")
+            return
+        if res is None or len(res.columns) == 0:
+            coordinates = {
+                "box": ["xmin", "ymin", "xmax", "ymax"],
+                "point": ["x", "y"],
+                "polygon": [],
+            }
+            res = pd.DataFrame(
+                columns=[
+                    *coordinates[m.model.task],
+                    "label",
+                    "score",
+                    "geometry",
+                    "image_path",
+                ]
+            )
+        plot = False
+
+    if output_path is not None:
         if os.path.dirname(output_path):
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
         if output_path.endswith(".shp") or output_path.endswith(".gpkg"):
@@ -84,5 +112,5 @@ def predict(
         else:
             res.to_csv(output_path, index=False)
 
-    if plot and distributed.is_global_zero(m.trainer):
+    if plot:
         plot_results(res)

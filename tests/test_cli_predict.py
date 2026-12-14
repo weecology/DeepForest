@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 from importlib.resources import files
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -57,6 +58,28 @@ def test_predict_missing_input_raises():
     config = load_config()
     with pytest.raises(ValueError, match="No input file provided"):
         predict(config)
+
+
+@pytest.mark.parametrize("result", [None, pd.DataFrame()])
+def test_predict_no_detections(predict_config, tmp_path, monkeypatch, result):
+    """Empty detections produce a readable CSV and skip the requested plot."""
+    model = Mock()
+    model.model.task = "box"
+    model.predict_image.return_value = result
+    monkeypatch.setattr("deepforest.scripts.predict.deepforest", lambda config: model)
+    plot = Mock()
+    monkeypatch.setattr("deepforest.scripts.predict.plot_results", plot)
+
+    output = tmp_path / "predictions.csv"
+    predict(predict_config, input_path="scene.png", output_path=str(output), plot=True)
+
+    predictions = pd.read_csv(output)
+    assert predictions.empty
+    assert list(predictions.columns) == [
+        "xmin", "ymin", "xmax", "ymax", "label", "score", "geometry", "image_path"
+    ]
+    model.print.assert_called_once_with("No detections in scene.png")
+    plot.assert_not_called()
 
 
 def test_predict_csv_uses_root_dir_from_config(tmp_path):

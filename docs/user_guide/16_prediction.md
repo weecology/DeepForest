@@ -40,6 +40,8 @@ Any remaining arguments <key>=<value> will be passed to Hydra to override the cu
 
 You should provide an `input` path, to an image you'd like predictions for. If you want to save the results as a CSV file, use `-o`. If you want to plot the results in a GUI, you can use the `--plot` flag.
 
+When there are no detections, the CLI prints a message and skips plotting. A requested CSV contains column headers and zero rows. Spatial export (`.shp` or `.gpkg`) is skipped.
+
 The CLI allows access to the three prediction modes that DeepForest supports. If you're predicting from a CSV file with a list of images, you need to also provide a `root_dir` so DeepForest knows where they're located. If you don't provide this, DeepForest will check `config.validation.root_dir`.
 
 Any and all other configuration options can be provided afterwards, for example if you wanted to change the patch size:
