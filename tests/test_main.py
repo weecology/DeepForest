@@ -27,10 +27,6 @@ from deepforest.metrics import RecallPrecision
 from deepforest.utilities import format_geometry, read_file
 from deepforest.visualize import plot_results
 
-# Import release model from global script to avoid thrasing github during testing.
-# Just download once.
-from .conftest import download_release
-
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
 
@@ -72,7 +68,6 @@ def m(tmp_path_factory):
     m.config.log_root = str(tmp_path_factory.mktemp("logs"))
 
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     return m
 
@@ -536,10 +531,8 @@ def test_predict_tile_empty(m_without_release, path):
 
 @pytest.mark.parametrize("dataloader_strategy", ["single", "window", "batch"])
 def test_predict_tile(m, path, dataloader_strategy):
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     if dataloader_strategy == "single":
         image_path = path
@@ -579,10 +572,8 @@ def test_predict_tile(m, path, dataloader_strategy):
 
 def test_predict_tile_projected(m, path):
     """project=True should return predictions projected into the raster's CRS."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     prediction = m.predict_tile(path=path, patch_size=300, patch_overlap=0, project=True)
 
@@ -600,10 +591,8 @@ def test_predict_tile_projected(m, path):
 
 def test_predict_tile_projected_requires_path(m):
     """project=True on an in-memory image array has no CRS to project into."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     image = np.array(Image.open(get_data("OSBS_029.png")))
     with pytest.raises(ValueError, match="project=True requires a file path"):
@@ -612,10 +601,8 @@ def test_predict_tile_projected_requires_path(m):
 
 def test_predict_tile_projected_requires_georeferenced_raster(m):
     """project=True on a raster without a CRS should fail informatively."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     unprojected_path = get_data("OSBS_029.png")
     with pytest.raises(ValueError, match="no CRS"):
@@ -669,10 +656,8 @@ def test_predict_step_all_empty_returns_empty(m):
 def test_predict_tile_serial_single(m):
     path1 = get_data("OSBS_029.png")
     path2 = get_data("SOAP_031.png")
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
     prediction = m.predict_tile(
         path=[path1, path2], patch_size=300, patch_overlap=0, dataloader_strategy="batch"
     )
@@ -702,7 +687,6 @@ def test_predict_tile_batch_uses_global_image_indices(m, tmp_path):
         paths.append(str(dest))
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
     prediction = m.predict_tile(
         path=paths,
         patch_size=300,
@@ -1575,7 +1559,6 @@ def test_existing_dataloader_end_to_end(tmp_path_factory):
     m.config.batch_size = 2
     m.config.workers = 0
     m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-    m.load_model("weecology/deepforest-tree")
 
     assert m.config.train.csv_file is None
     assert m.config.validation.csv_file is None

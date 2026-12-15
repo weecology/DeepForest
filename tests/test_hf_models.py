@@ -47,8 +47,7 @@ def test_load_box_models(repo_id, architecture):
 
 @pytest.mark.parametrize("repo_id", POINT_MODELS)
 def test_load_point_models(repo_id):
-    df = main.deepforest(config="point")
-    df.load_model(model_name=repo_id)
+    df = main.deepforest(config="point", config_args={"model": {"name": repo_id}})
     assert df.model is not None
     # detection models should have label_dict on the underlying model
     assert getattr(df.model, "label_dict", None) is not None

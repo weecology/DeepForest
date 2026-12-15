@@ -10,18 +10,19 @@ from deepforest.models.treeformer import TreeFormerModel
 
 
 @pytest.fixture()
-def point_model(tmp_path_factory):
+def point_model(pretrained_point_model, tmp_path):
     csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
     root_dir = os.path.dirname(csv_file)
-    m = deepforest(
+    pretrained_point_model.eval()
+    return deepforest(
+        model=pretrained_point_model,
         config="point",
         config_args={
             "train": {"csv_file": csv_file, "root_dir": root_dir, "fast_dev_run": False},
             "validation": {"csv_file": csv_file, "root_dir": root_dir},
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path),
         },
     )
-    return m
 
 
 def test_point_prediction(point_model):
@@ -68,9 +69,29 @@ def test_point_evaluation(point_model):
 
 
 # Test train
-def test_train_single(point_model):
-    point_model.create_trainer(limit_train_batches=1)
-    point_model.trainer.fit(point_model)
+def test_train_single(tmp_path):
+    csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
+    root_dir = os.path.dirname(csv_file)
+    m = deepforest(
+        model=TreeFormerModel(
+            backbone="pvt_v2_b0", num_classes=1, label_dict={"Tree": 0}
+        ),
+        config="point",
+        config_args={
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "augmentations": [{"Resize": {"max_size": 128}}],
+            },
+            "log_root": str(tmp_path),
+        },
+    )
+    m.create_trainer(
+        limit_train_batches=1,
+        limit_val_batches=0,
+        num_sanity_val_steps=0,
+    )
+    m.trainer.fit(m)
 
 
 def test_eval_single(point_model):
