@@ -331,14 +331,12 @@ pd.testing.assert_frame_equal(pred_after_train,pred_after_reload)
 
 ---
 
-Note that when reloading models via `load_from_checkpoint`, you should carefully inspect the model parameters, such as the score_thresh and nms_thresh. These parameters are updated during model creation and the config file is not read when loading from checkpoint!
+Note that `load_from_checkpoint` uses the config saved in the checkpoint, not your config file. To change a setting such as `score_thresh` or `nms_thresh`, pass it in `config_args` when loading:
 
-It is best to be direct to specify after loading checkpoint. If you want to save hyperparameters, edit the deepforest_config.yml directly. This will allow the hyperparameters to be reloaded on deepforest.save_model().
-
----
-
-```
-after.model.score_thresh = 0.3
+```python
+after = main.deepforest.load_from_checkpoint(
+    "{}/checkpoint.pl".format(tmpdir), config_args={"score_thresh": 0.3}
+)
 ```
 
 Some users have reported a pytorch lightning module error on save.
