@@ -1,5 +1,4 @@
 # test callbacks
-import glob
 import os
 from unittest.mock import MagicMock, Mock
 

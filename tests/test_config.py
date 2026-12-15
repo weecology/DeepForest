@@ -7,7 +7,6 @@ from omegaconf import OmegaConf
 
 from deepforest import get_data, main, utilities
 from deepforest.conf import schema
-from deepforest.model import CropModel
 
 
 # Test that the default configuration can be correctly loaded into the schema template.
