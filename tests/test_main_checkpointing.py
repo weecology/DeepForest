@@ -7,6 +7,8 @@ import torch
 
 from deepforest import get_data, main
 
+pytestmark = pytest.mark.integration
+
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
 CUSTOM_LABEL_DICT = {"Object": 0}
 
