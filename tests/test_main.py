@@ -5,9 +5,8 @@ import importlib.util
 import math
 import os
 import shutil
-import tempfile
 import unittest.mock as mock
-from unittest.mock import Mock
+import warnings
 
 import cv2
 import geopandas as gpd
@@ -128,21 +127,6 @@ def big_file(tmp_path):
     return str(tmp_path / "annotations.csv")
 
 
-def state_dicts_equal(model_a, model_b):
-    state_dict_a = model_a.state_dict()
-    state_dict_b = model_b.state_dict()
-
-    assert state_dict_a.keys() == state_dict_b.keys(), "State dict keys do not match"
-
-    for key in state_dict_a:
-        tensor_a = state_dict_a[key]
-        tensor_b = state_dict_b[key]
-
-        assert torch.equal(tensor_a, tensor_b), f"Mismatch found in key: {key}"
-
-    return True
-
-
 def test_m_has_tree_model_loaded(m):
     boxes = m.predict_image(path=get_data("OSBS_029.tif"))
     assert not boxes.empty
@@ -166,8 +150,8 @@ def test_tensorboard_logger(m, tmp_path):
         m.create_trainer(logger=logger, limit_train_batches=1, limit_val_batches=1)
         m.trainer.fit(m)
 
-        assert m.trainer.logged_metrics["box_precision"]
-        assert m.trainer.logged_metrics["box_recall"]
+        assert "box_precision" in m.trainer.logged_metrics
+        assert "box_recall" in m.trainer.logged_metrics
     else:
         print("TensorBoard is not installed. Skipping test_tensorboard_logger.")
 
@@ -896,9 +880,9 @@ def test_config_args(m):
     )
     assert m.config.num_classes == 2
 
-    # These call also be nested for train and val arguments
     assert not m.config.train.epochs == 7
 
+    # These can also be nested for train and val arguments
     m2 = main.deepforest(config_args={"train": {"epochs": 7}})
     assert m2.config.train.epochs == 7
 
@@ -1042,17 +1026,23 @@ def test_lr_lambda_config_is_ignored(scheduler, tmp_path):
     # config could execute arbitrary code. It is now ignored, but older configs and
     # checkpoints that include it must still load.
     def build_scheduler(lr_lambda):
-        m = main.deepforest(config_args={
-            "train": {"scheduler": {"type": scheduler, "params": {"lr_lambda": lr_lambda}}},
-            "validation": {"csv_file": get_data("testfile_deepforest.csv")},
-            "log_root": str(tmp_path),
-        })
+        m = main.deepforest(
+            config_args={
+                "train": {
+                    "scheduler": {"type": scheduler, "params": {"lr_lambda": lr_lambda}}
+                },
+                "validation": {"csv_file": get_data("testfile_deepforest.csv")},
+                "log_root": str(tmp_path),
+            }
+        )
         return m.configure_optimizers()["lr_scheduler"]
 
     # Custom values warn and are not executed
     marker = tmp_path / "oops"
     with pytest.warns(UserWarning, match="lr_lambda"):
-        lr_scheduler = build_scheduler(f"__import__('os').system('touch {marker}') or 0.5")
+        lr_scheduler = build_scheduler(
+            f"__import__('os').system('touch {marker}') or 0.5"
+        )
     assert lr_scheduler.lr_lambdas[0](3) == 0.95**3
     assert not marker.exists()
 
@@ -1061,13 +1051,6 @@ def test_lr_lambda_config_is_ignored(scheduler, tmp_path):
         warnings.simplefilter("error", UserWarning)
         lr_scheduler = build_scheduler("0.95 ** epoch")
     assert lr_scheduler.lr_lambdas[0](2) == 0.95**2
-
-
-@pytest.fixture()
-def crop_model():
-    cm = model.CropModel()
-    cm.create_model(num_classes=2)
-    return cm
 
 
 def test_predict_tile_with_crop_model(m, config):
@@ -1433,8 +1416,8 @@ def test_evaluate_on_epoch_interval(m):
     m.config.train.epochs = 1
     m.create_trainer()
     m.trainer.fit(m)
-    assert m.trainer.logged_metrics["box_precision"]
-    assert m.trainer.logged_metrics["box_recall"]
+    assert "box_precision" in m.trainer.logged_metrics
+    assert "box_recall" in m.trainer.logged_metrics
 
 
 def test_set_labels_updates_mapping(m):

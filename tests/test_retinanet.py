@@ -30,11 +30,6 @@ def test_retinanet(config):
     assert r
 
 
-def retinanet_check_model(config):
-    r = retinanet.Model(config)
-    r.check_model()
-
-
 @pytest.mark.parametrize("num_classes", [1, 2, 10])
 def test_create_model(config, num_classes):
     config.num_classes = num_classes
@@ -42,7 +37,7 @@ def test_create_model(config, num_classes):
     retinanet_model = retinanet.Model(config).create_model()
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    _ = retinanet_model(x)
 
 
 def test_forward_empty(config):
@@ -60,13 +55,13 @@ def test_maintain_parameters(config):
     assert retinanet_model.score_thresh == config.score_thresh
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    _ = retinanet_model(x)
     assert retinanet_model.score_thresh == config.score_thresh
 
     retinanet_model.score_thresh = 0.9
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    _ = retinanet_model(x)
     assert retinanet_model.score_thresh == 0.9
 
 

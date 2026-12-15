@@ -83,7 +83,7 @@ def test_multi_process_dataloader_strategy_window(m):
     image_path = os.path.join(root_dir, "test_tiled.tif")
 
     with pytest.raises(ValueError):
-        results = m.predict_tile(
+        m.predict_tile(
             path=image_path,
             dataloader_strategy="window",
             patch_size=400,
