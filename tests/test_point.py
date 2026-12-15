@@ -25,9 +25,20 @@ def point_model(pretrained_point_model, tmp_path):
     )
 
 
-def test_point_prediction(point_model):
+@pytest.fixture(scope="module")
+def sample_point_prediction(pretrained_point_model, tmp_path_factory):
+    pretrained_point_model.eval()
+    m = deepforest(
+        model=pretrained_point_model,
+        config="point",
+        config_args={"log_root": str(tmp_path_factory.mktemp("logs"))},
+    )
     path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    prediction = point_model.predict_image(path=path)
+    return m.predict_image(path=path)
+
+
+def test_point_prediction(sample_point_prediction):
+    prediction = sample_point_prediction
 
     assert isinstance(prediction, pd.DataFrame)
     assert not prediction.empty
@@ -43,10 +54,9 @@ def test_point_prediction(point_model):
     assert (prediction["label"] == "Tree").all()
 
 
-def test_point_evaluation(point_model):
+def test_point_evaluation(sample_point_prediction):
     """Predict the sample image and check precision/recall against bundled ground truth."""
-    path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    prediction = point_model.predict_image(path=path)
+    prediction = sample_point_prediction
     assert prediction is not None, "Model returned no predictions for the sample image"
 
     ground_df = pd.read_csv(

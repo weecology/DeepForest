@@ -227,6 +227,18 @@ def test_match_points_box():
     assert "true_label" in results.columns
 
 
+@pytest.fixture(scope="module")
+def BLAN_predictions(pretrained_tree_model, tmp_path_factory):
+    """Predict the BLAN crop once for multi-geometry evaluation tests."""
+    pretrained_tree_model.eval()
+    m = main.deepforest(
+        model=pretrained_tree_model,
+        config_args={"log_root": str(tmp_path_factory.mktemp("logs"))},
+    )
+    image_path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
+    return m.predict_image(path=image_path)
+
+
 # These thresholds are high, as the image is simple and only contains 4 trees.
 @pytest.mark.parametrize(
     "geometry_type,ground_truth_file,thresholds",
@@ -249,11 +261,10 @@ def test_match_points_box():
     ],
 )
 def test_evaluate_boxes_as_geometry(
-    pretrained_m, geometry_type, ground_truth_file, thresholds
+    BLAN_predictions, geometry_type, ground_truth_file, thresholds
 ):
     """Predict boxes then convert to different geometry types and evaluate."""
-    image_path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    predictions = pretrained_m.predict_image(path=image_path)
+    predictions = BLAN_predictions.copy()
 
     # Coerce geometries to desired type
     if geometry_type == "point":
