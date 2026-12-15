@@ -145,7 +145,8 @@ testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-addopts = "-v --tb=short --cov=src/deepforest --cov-report=term-missing --cov-report=xml"
+addopts = "-v --tb=short"
+tmp_path_retention_policy = "failed"
 filterwarnings = [
     "ignore::pytorch_lightning.utilities.warnings.PossibleUserWarning"
 ]
