@@ -53,6 +53,7 @@ def test_dataset_tile_workers_config(m, num_workers, dataset_class):
     assert dataloader.num_workers == num_workers
 
 
+@pytest.mark.integration
 def test_multi_process_dataloader_strategy_single(m):
     m.config.workers = 2
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
@@ -67,6 +68,7 @@ def test_multi_process_dataloader_strategy_single(m):
     assert len(results) > 0
 
 
+@pytest.mark.integration
 def test_multi_process_dataloader_strategy_batch(m):
     m.config.workers = 2
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))

@@ -5,6 +5,8 @@ from PIL import Image
 from deepforest import get_data, utilities
 from deepforest.main import deepforest
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.parametrize(
     "overrides",
