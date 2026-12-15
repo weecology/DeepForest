@@ -48,20 +48,23 @@ def coco_sample():
     return images, targets
 
 
-def test_check_model(config):
+def test_check_model(config, tiny_detr, monkeypatch):
     model = automodel.Model(config)
+    monkeypatch.setattr(
+        model, "create_model", lambda: automodel.Model.create_model(model, tiny_detr)
+    )
     model.check_model()
 
 
 @pytest.mark.parametrize("num_classes", [1, 2, 5, 10])
-def test_create_model(config, num_classes):
+def test_create_model(config, tiny_detr, num_classes):
     """
     Test that we can instantiate a model with differing numbers
     of classes and that we can pass images through.
     """
     config.num_classes = num_classes
     config.label_dict = {f"{i}": i for i in range(num_classes)}
-    detr_model = automodel.Model(config).create_model()
+    detr_model = automodel.Model(config).create_model(tiny_detr)
     detr_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
     _ = detr_model(x)
@@ -99,12 +102,12 @@ def test_boxes_in_output(config):
         assert "labels" in r
 
 
-def test_forward_sample_dummy(config, coco_sample):
+def test_forward_sample_dummy(config, tiny_detr, coco_sample):
     """
     Test that in training mode, we get a loss dict and it's
     non-zero.
     """
-    detr_model = automodel.Model(config).create_model()
+    detr_model = automodel.Model(config).create_model(tiny_detr)
     detr_model.train()
 
     image, targets = coco_sample
@@ -114,7 +117,7 @@ def test_forward_sample_dummy(config, coco_sample):
     assert sum([loss for loss in loss_dict.values()]) > 0
 
 
-def test_training_sample(config):
+def test_training_sample(config, tiny_detr):
     """
     Confirm integration between the training BoxDataset and
     the model.
@@ -125,7 +128,7 @@ def test_training_sample(config):
 
     image, targets, _ = next(iter(ds))
 
-    detr_model = automodel.Model(config).create_model()
+    detr_model = automodel.Model(config).create_model(tiny_detr)
     detr_model.train()
 
     loss_dict = detr_model(image, targets)
@@ -134,11 +137,11 @@ def test_training_sample(config):
     assert sum([loss for loss in loss_dict.values()]) > 0
 
 
-def test_prepare_targets_coco_format(config):
+def test_prepare_targets_coco_format(config, tiny_detr):
     """
     Test conversion to COCO format for targets.
     """
-    detr_model = automodel.Model(config).create_model()
+    detr_model = automodel.Model(config).create_model(tiny_detr)
 
     x1, y1, w1, h1 = 10.0, 20.0, 40.0, 60.0
     x2, y2, w2, h2 = 100.0, 150.0, 100.0, 150.0
@@ -193,9 +196,9 @@ def test_unsupported_model_type_error(config, monkeypatch):
 
 
 @pytest.mark.parametrize("freeze_backbone", [True, False])
-def test_freeze_backbone(config, freeze_backbone):
+def test_freeze_backbone(config, tiny_detr, freeze_backbone):
     config.train.freeze_backbone = freeze_backbone
-    model = automodel.Model(config).create_model(config.model.name)
+    model = automodel.Model(config).create_model(tiny_detr)
 
     backbone = model.net.model.backbone
     backbone_trainable = any(p.requires_grad for p in backbone.parameters())
