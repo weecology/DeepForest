@@ -1,6 +1,9 @@
 import os
 
+import numpy as np
 import pandas as pd
+import pytest
+import torch
 from PIL import Image
 
 from deepforest import get_data
@@ -87,3 +90,29 @@ def test_bounding_box_dataset_expand_clips_at_image_bounds():
     dw = crop_expand_10.shape[1] - crop_no_expand.shape[1]
     assert dh > 0 and dw > 0
     assert dh < 20 and dw < 20
+
+
+@pytest.mark.parametrize(
+    "to_array",
+    [
+        lambda img: img,
+        lambda img: img.astype("float32"),
+        lambda img: img.astype("float32") / 255.0,
+        lambda img: np.moveaxis(img, -1, 0),
+    ],
+    ids=["uint8", "float32_0_255", "float32_0_1", "channels_first"],
+)
+def test_bounding_box_dataset_in_memory_image(to_array):
+    """Crops from an in-memory image match crops read from the file."""
+    df = pd.read_csv(get_data("OSBS_029.csv"))
+    img_path = get_data("OSBS_029.png")
+    image = to_array(np.array(Image.open(img_path).convert("RGB")))
+
+    ds_disk = BoundingBoxDataset(df, root_dir=os.path.dirname(img_path), expand=5)
+    ds_memory = BoundingBoxDataset(
+        df.drop(columns="image_path"), root_dir=None, image=image, expand=5
+    )
+
+    assert len(ds_memory) == len(ds_disk)
+    for idx in range(len(ds_disk)):
+        torch.testing.assert_close(ds_memory[idx], ds_disk[idx])
