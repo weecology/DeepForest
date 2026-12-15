@@ -7,7 +7,7 @@ import kornia.augmentation as K
 import pytest
 import torch
 
-from deepforest import get_data, main
+from deepforest import get_data
 from deepforest.augmentations import (
     _SUPPORTED_TRANSFORMS,
     _create_augmentation,
@@ -22,9 +22,8 @@ Integration tests
 """
 
 
-def test_override_transforms():
+def test_override_transforms(m):
     """Test that augmentations can be overridden when calling load_dataset."""
-    m = main.deepforest()
 
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
@@ -34,9 +33,8 @@ def test_override_transforms():
     assert isinstance(train_ds.dataset.transform[0], K.RandomVerticalFlip)
 
 
-def test_load_dataset_without_augmentations():
+def test_load_dataset_without_augmentations(m):
     """Test that dataset can be loaded with no augmentations."""
-    m = main.deepforest()
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
 
@@ -323,10 +321,8 @@ def test_filter_boxes():
     assert torch.all((filtered_boxes[:, 3] - filtered_boxes[:, 1]) >= 1)
 
 
-def test_geometric_augmentation_filters_boxes():
+def test_geometric_augmentation_filters_boxes(m):
     """Test that geometric augmentations filter out-of-bounds boxes in dataset."""
-
-    m = main.deepforest()
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
 
