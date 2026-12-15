@@ -1,6 +1,5 @@
 import math
 import os
-import shutil
 
 import pandas as pd
 import pytest
@@ -9,11 +8,27 @@ import torch
 from deepforest import get_data, main
 
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
+CUSTOM_LABEL_DICT = {"Object": 0}
 
 
-@pytest.fixture
-def config(
-    architecture, tmp_path_factory, tiny_retinanet, tiny_detr, tiny_dinov3_encoder
+@pytest.fixture(scope="module")
+def object_label_csv(tmp_path_factory):
+    """OSBS_029 annotations relabeled with a non-default class name to test label_dict persistence."""
+    csv_file = get_data("OSBS_029.csv")
+    df = pd.read_csv(csv_file)
+    df["label"] = "Object"
+    out_path = tmp_path_factory.mktemp("data") / "OSBS_029_object.csv"
+    df.to_csv(out_path, index=False)
+    return str(out_path)
+
+
+def _base_config(
+    architecture,
+    object_label_csv,
+    tmp_path_factory,
+    tiny_retinanet,
+    tiny_detr,
+    tiny_dinov3_encoder,
 ):
     # Use small local models for fast checkpointing tests.
     model_name = {
@@ -21,118 +36,131 @@ def config(
         "automodel": tiny_detr,
         "retinanet_dinov3": tiny_dinov3_encoder,
     }[architecture]
-    config = {
+    root_dir = os.path.dirname(get_data("OSBS_029.csv"))
+    return {
         "architecture": architecture,
         "model": {"name": model_name},
         "num_classes": 1,
-        "label_dict": {"Tree": 0},
+        "label_dict": dict(CUSTOM_LABEL_DICT),
         "train": {
-            "csv_file": get_data("OSBS_029.csv"),
-            "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
+            "csv_file": object_label_csv,
+            "root_dir": root_dir,
             "epochs": 1,
             "fast_dev_run": False,  # Required for multi-epoch testing
         },
         "validation": {
-            "csv_file": get_data("OSBS_029.csv"),
-            "root_dir": os.path.dirname(get_data("OSBS_029.csv")),
+            "csv_file": object_label_csv,
+            "root_dir": root_dir,
         },
         "log_root": str(tmp_path_factory.mktemp("logs")),
     }
 
-    return config
 
-
-def state_dicts_equal(model_a, model_b):
-    """Helper function to compare model state dicts"""
-    state_dict_a = model_a.state_dict()
-    state_dict_b = model_b.state_dict()
-
-    assert state_dict_a.keys() == state_dict_b.keys(), "State dict keys do not match"
-
-    for key in state_dict_a:
-        tensor_a = state_dict_a[key]
-        tensor_b = state_dict_b[key]
-
-        assert torch.equal(tensor_a, tensor_b), f"Mismatch found in key: {key}"
-
-    return True
-
-
-@pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_train_reload_checkpoint(config):
-    """Test train and reload checkpoint"""
-
-    m = main.deepforest(config=config)
-
-    # Train and save model
-    m.trainer.fit(m)
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
-
-    # Load checkpoint
-    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
-
-    assert loaded.config.architecture == config["architecture"]
-    os.remove(checkpoint_path)
-
-
-@pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_train_and_resume(config):
-    """Test resume training from checkpoint with modified config (typically for continuing training)"""
-
-    m = main.deepforest(config=config)
-
-    # Train and save model
-    m.trainer.fit(m)
-    assert m.trainer.current_epoch == 1
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
-
-    # Load checkpoint
-    loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path, config_args={"train": {"epochs": 3}}
+@pytest.fixture
+def config(
+    architecture,
+    object_label_csv,
+    tmp_path_factory,
+    tiny_retinanet,
+    tiny_detr,
+    tiny_dinov3_encoder,
+):
+    return _base_config(
+        architecture,
+        object_label_csv,
+        tmp_path_factory,
+        tiny_retinanet,
+        tiny_detr,
+        tiny_dinov3_encoder,
     )
-    assert loaded.config.train.epochs == 3
-    assert loaded.trainer.max_epochs == 3
-    loaded.trainer.fit(loaded)
-    assert loaded.trainer.current_epoch == 3
-    os.remove(checkpoint_path)
+
+
+@pytest.fixture(scope="module")
+def trained_checkpoint_factory(
+    object_label_csv, tmp_path_factory, tiny_retinanet, tiny_detr, tiny_dinov3_encoder
+):
+    """Train one 1-epoch checkpoint per architecture and share it across read-only
+    checkpoint-loading / resume / finetune tests."""
+    cache = {}
+
+    def _get(architecture):
+        if architecture not in cache:
+            cfg = _base_config(
+                architecture,
+                object_label_csv,
+                tmp_path_factory,
+                tiny_retinanet,
+                tiny_detr,
+                tiny_dinov3_encoder,
+            )
+            m = main.deepforest(config=cfg)
+            m.trainer.fit(m)
+            assert m.trainer.current_epoch == 1
+            ckpt_path = f"{m.config.log_root}/pretrain.ckpt"
+            hf_path = f"{m.config.log_root}/hf_ckpt"
+            m.save_model(ckpt_path)
+            m.model.save_pretrained(hf_path)
+            cache[architecture] = {
+                "config": cfg,
+                "ckpt_path": ckpt_path,
+                "hf_path": hf_path,
+                "model_config": m.config,
+                "label_dict": dict(m.label_dict),
+                "numeric_to_label_dict": dict(m.numeric_to_label_dict),
+                "score_thresh": m.config.score_thresh,
+            }
+        return cache[architecture]
+
+    return _get
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_train_fit_ckpt(config):
-    """Test resume directly via fit (typically for interrupted training)"""
-
-    m = main.deepforest(config=config)
-
-    # Train and save model
-    m.trainer.fit(m)
-    assert m.trainer.current_epoch == 1
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
+def test_train_reload_checkpoint(architecture, trained_checkpoint_factory):
+    """Test train and reload checkpoint"""
+    checkpoint = trained_checkpoint_factory(architecture)
 
     # Load checkpoint
-    m_resume = main.deepforest(config=config, config_args={"train": {"epochs": 3}})
+    loaded = main.deepforest.load_from_checkpoint(checkpoint["ckpt_path"])
 
-    m_resume.trainer.fit(m_resume, ckpt_path=checkpoint_path)
-    assert m_resume.trainer.current_epoch == 3
-    os.remove(checkpoint_path)
+    assert loaded.config.architecture == architecture
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_pretrain_finetune(config):
-    # Pretrain model
-    pretrain = main.deepforest(config=config)
-    pretrain.trainer.fit(pretrain)
+def test_train_and_resume(architecture, trained_checkpoint_factory, tmp_path):
+    """Test resume training from checkpoint with modified config (typically for continuing training)"""
+    checkpoint = trained_checkpoint_factory(architecture)
 
-    # Save checkpoint
-    pretrain_checkpoint = f"{pretrain.config.log_root}/pretrain.ckpt"
-    pretrain.save_model(pretrain_checkpoint)
+    # Load checkpoint and resume for 1 additional epoch
+    loaded = main.deepforest.load_from_checkpoint(
+        checkpoint["ckpt_path"],
+        config_args={"train": {"epochs": 2}, "log_root": str(tmp_path)},
+    )
+    assert loaded.config.train.epochs == 2
+    assert loaded.trainer.max_epochs == 2
+    loaded.trainer.fit(loaded)
+    assert loaded.trainer.current_epoch == 2
+
+
+@pytest.mark.parametrize("architecture", ARCHITECTURES)
+def test_train_fit_ckpt(architecture, config, trained_checkpoint_factory):
+    """Test resume directly via fit (typically for interrupted training)"""
+    checkpoint = trained_checkpoint_factory(architecture)
+
+    # Resume from 1-epoch checkpoint to epoch 2
+    m_resume = main.deepforest(config=config, config_args={"train": {"epochs": 2}})
+
+    m_resume.trainer.fit(m_resume, ckpt_path=checkpoint["ckpt_path"])
+    assert m_resume.trainer.current_epoch == 2
+
+
+@pytest.mark.parametrize("architecture", ARCHITECTURES)
+def test_pretrain_finetune(architecture, trained_checkpoint_factory, tmp_path):
+    checkpoint = trained_checkpoint_factory(architecture)
 
     # Fine-tune on "new" data (same data for test)
-    log_dir = str(config["log_root"]) + "_finetune"
+    log_dir = str(tmp_path / "finetune")
     finetune = main.deepforest.load_from_checkpoint(
-        pretrain_checkpoint,
+        checkpoint["ckpt_path"],
         config_args={
             "train": {
                 "epochs": 1,
@@ -144,136 +172,99 @@ def test_pretrain_finetune(config):
     finetune.save_model(f"{log_dir}/finetune.ckpt")
     assert finetune.config.log_root == log_dir
 
-    os.remove(pretrain_checkpoint)
     os.remove(f"{log_dir}/finetune.ckpt")
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_local_hf_checkpoint(config):
+def test_local_hf_checkpoint(architecture, trained_checkpoint_factory):
     """Test loading model.name from local checkpoint path"""
-
-    # Pretrain model
-    pretrain = main.deepforest(config=config)
-    pretrain.trainer.fit(pretrain)
-
-    # Save HF compatible checkpoints
-    pretrain_checkpoint = f"{pretrain.config.log_root}/pretrain_ckpt"
-    pretrain.model.save_pretrained(pretrain_checkpoint)
+    checkpoint = trained_checkpoint_factory(architecture)
 
     # Load via model.name
-    config_load = pretrain.config.copy()
-    config_load.model.name = pretrain_checkpoint
+    config_load = checkpoint["model_config"].copy()
+    config_load.model.name = checkpoint["hf_path"]
 
     loaded = main.deepforest(config=config_load)
 
-    assert loaded.config.architecture == config["architecture"]
-    assert loaded.config.model.name == pretrain_checkpoint
-
-    shutil.rmtree(pretrain_checkpoint)
+    assert loaded.config.architecture == architecture
+    assert loaded.config.model.name == checkpoint["hf_path"]
 
 
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_checkpoint_label_dict(config, tmp_path, architecture):
-    """Test that the label dict is saved and loaded correctly from a checkpoint"""
-    # Modify config to use a custom label
-    csv_file = get_data("example.csv")
-    df = pd.read_csv(csv_file)
-    df["label"] = "Object"
-    df.to_csv(os.path.join(tmp_path, "example.csv"), index=False)
-
-    config["train"]["csv_file"] = os.path.join(tmp_path, "example.csv")
-    config["train"]["root_dir"] = os.path.dirname(csv_file)
-    config["train"]["fast_dev_run"] = True
-    config["validation"]["csv_file"] = os.path.join(tmp_path, "example.csv")
-    config["validation"]["root_dir"] = os.path.dirname(csv_file)
-    config["label_dict"] = {"Object": 0}
-
-    m = main.deepforest(config=config)
-    m.trainer.fit(m)
-
-    checkpoint_path = f"{tmp_path}/checkpoint.ckpt"
-    m.trainer.save_checkpoint(checkpoint_path)
-    m.model.save_pretrained(os.path.join(tmp_path, "hf_weights"))
+def test_checkpoint_label_dict(architecture, trained_checkpoint_factory):
+    """Test that a custom label_dict is saved and loaded from both Lightning and HF checkpoints."""
+    checkpoint = trained_checkpoint_factory(architecture)
 
     # Load and verify label dicts are preserved
-    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
-    assert loaded.label_dict == {"Object": 0}
+    loaded = main.deepforest.load_from_checkpoint(checkpoint["ckpt_path"])
+    assert loaded.label_dict == CUSTOM_LABEL_DICT
     del loaded
 
     loaded_hf = main.deepforest(
         config={
-            "model": {"name": os.path.join(tmp_path, "hf_weights")},
+            "model": {"name": checkpoint["hf_path"]},
             "architecture": architecture,
         }
     )
-    assert loaded_hf.label_dict == {"Object": 0}
-
-    os.remove(checkpoint_path)
-    shutil.rmtree(os.path.join(tmp_path, "hf_weights"))
+    assert loaded_hf.label_dict == CUSTOM_LABEL_DICT
 
 
-# This test requires "good' weights for tree detection
 @pytest.mark.parametrize("architecture", ["retinanet"])
-def test_save_and_reload_checkpoint(config):
-    """Test that predictions are identical after saving and reloading checkpoint"""
-    img_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
+def test_save_and_reload_checkpoint(architecture, trained_checkpoint_factory, tmp_path):
+    """Test that predictions and weights are identical after saving and reloading a checkpoint."""
+    checkpoint = trained_checkpoint_factory(architecture)
+    img_path = get_data(path="OSBS_029.png")
 
-    # Train model
-    config["model"]["name"] = "weecology/deepforest-tree"
-    m = main.deepforest(config=config)
-    m.create_trainer()
-    m.trainer.fit(m)
+    # score_thresh=0.0 keeps low-confidence boxes from the tiny trained model
+    config_args = {"score_thresh": 0.0, "detections_per_img": 5}
+    m = main.deepforest.load_from_checkpoint(
+        checkpoint["ckpt_path"],
+        config_args=config_args,
+    )
     pred_after_train = m.predict_image(path=img_path)
 
     # Save checkpoint
-    checkpoint_path = f"{m.config.log_root}/checkpoint.ckpt"
+    checkpoint_path = str(tmp_path / "checkpoint.ckpt")
     m.save_model(checkpoint_path)
 
     # Reload and predict
-    loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path,
-        config_args={
-            "train": {
-                "csv_file": config["train"]["csv_file"],
-                "root_dir": config["train"]["root_dir"],
-            },
-            "validation": {
-                "csv_file": config["validation"]["csv_file"],
-                "root_dir": config["validation"]["root_dir"],
-            },
-        },
-    )
+    loaded = main.deepforest.load_from_checkpoint(checkpoint_path)
     pred_after_reload = loaded.predict_image(path=img_path)
 
     # Verify predictions match
     assert not pred_after_train.empty
     assert not pred_after_reload.empty
     assert m.config == loaded.config
-    assert state_dicts_equal(m.model, loaded.model)
+    sd_a, sd_b = m.model.state_dict(), loaded.model.state_dict()
+    assert sd_a.keys() == sd_b.keys()
+    for key in sd_a:
+        assert torch.equal(sd_a[key], sd_b[key]), f"Mismatch found in key: {key}"
     pd.testing.assert_frame_equal(pred_after_train, pred_after_reload)
 
-    os.remove(checkpoint_path)
 
-
-# This test requires "good' weights for tree detection
 @pytest.mark.parametrize("architecture", ["retinanet"])
-def test_save_and_reload_weights(config, tmp_path):
+def test_save_and_reload_weights(
+    architecture, config, trained_checkpoint_factory, tmp_path
+):
     """Test saving and loading raw PyTorch state dict"""
-    img_path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
+    checkpoint = trained_checkpoint_factory(architecture)
+    img_path = get_data(path="OSBS_029.png")
 
-    # Train model
-    config["train"]["fast_dev_run"] = True
-    config["model"]["name"] = "weecology/deepforest-tree"
-    m = main.deepforest(config=config)
-    m.create_trainer()
-    m.trainer.fit(m)
+    # score_thresh=0.0 keeps low-confidence boxes from the tiny trained model
+    config_args = {"score_thresh": 0.0, "detections_per_img": 5}
+    m = main.deepforest.load_from_checkpoint(
+        checkpoint["ckpt_path"],
+        config_args=config_args,
+    )
     pred_after_train = m.predict_image(path=img_path)
 
     # Save raw state dict
     weights_path = f"{tmp_path}/weights.pt"
     torch.save(m.model.state_dict(), weights_path)
 
-    # Create new model and load state dict
+    # Create new model and load state dict (score_thresh=0.0 keeps low-confidence boxes)
+    config["score_thresh"] = 0.0
+    config["detections_per_img"] = 5
     loaded = main.deepforest(config=config)
     loaded.model.load_state_dict(torch.load(weights_path, weights_only=True))
     pred_after_reload = loaded.predict_image(path=img_path)
