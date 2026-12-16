@@ -164,7 +164,7 @@ If you modify the defaulf configuration, we assume that you intend to train on y
 
 Class IDs in `label_dict` must start from `0` and go to `num_classes - 1`, with no reserved background class (for example, `{"Tree": 0}` with `num_classes=1`).
 
-RetinaNet scores each class independently with a sigmoid rather than a softmax over classes, so background simply means every class scores low and no separate background class is needed. Although the `torchvision` `RetinaNet` documentation mentions including a background class, its underlying implementation indexes targets from `0` and does not require one.
+Although the `torchvision` `RetinaNet` documentation mentions including a background class, its underlying implementation indexes targets from `0` and does not require one.
 
 ## Disable the progress bar
 

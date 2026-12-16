@@ -40,6 +40,11 @@ def test_create_model(config, num_classes):
     config.num_classes = num_classes
     config.label_dict = {f"{i}": i for i in range(num_classes)}
     retinanet_model = retinanet.Model(config).create_model()
+
+    cls_head = retinanet_model.head.classification_head
+    assert cls_head.num_classes == num_classes
+    assert cls_head.cls_logits.out_channels == cls_head.num_anchors * num_classes
+
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
     predictions = retinanet_model(x)
