@@ -548,8 +548,6 @@ def format_points(prediction: dict, scores: bool = True) -> pd.DataFrame | None:
 
 
 def read_coco(json_file):
-    """Read a COCO JSON file, using polygons when present, otherwise the
-    bbox."""
     with open(json_file) as f:
         coco = json.load(f)
 

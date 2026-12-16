@@ -96,7 +96,7 @@ df.root_dir
 
 #### COCO
 
-COCO format is a popular format for object detection tasks. It is a JSON file that contains information about the images and annotations. Polygons are used when an annotation has them, otherwise its bounding box is used.
+COCO format is a popular format for object detection tasks. It is a JSON file that contains information about the images and annotations.
 
 ```python
 from deepforest import utilities
