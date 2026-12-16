@@ -81,4 +81,4 @@ results = m.predict_tile(
 )
 ```
 
-Launch that script with the same `srun` Slurm pattern and trainer settings. For a complete cluster example, see the [cluster developer guide](../development/cluster.md).
+Launch that script with the same `srun` Slurm pattern and trainer settings. For the HiPerGator predict and predict-tile tests, see [Cluster Integration Tests](../development/cluster_tests.md).
