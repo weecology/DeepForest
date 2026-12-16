@@ -92,6 +92,7 @@ def test_retinanet_override_class_error():
     [
         (1, {"Tree": 0, "Shrub": 1}, "does not match"),
         (2, {"Tree": 0, "Shrub": 0}, "duplicate label IDs"),
+        (1, {"Tree": 1}, "must run from 0"),
     ],
 )
 def test_retinanet_invalid_labels(num_classes, label_dict, match):
