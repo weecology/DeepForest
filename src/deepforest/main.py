@@ -1193,9 +1193,21 @@ class deepforest(pl.LightningModule):
         scheduler_type = scheduler_config.type
         params = scheduler_config.params
 
-        # Assume the lambda is a function of epoch
-        def lr_lambda(epoch):
-            return eval(params.lr_lambda)
+        # lr_lambda used to be configurable; warn if a custom value is ignored
+        custom_lr_lambda = params.get("lr_lambda")
+        if (
+            scheduler_type in ("lambdaLR", "multiplicativeLR")
+            and custom_lr_lambda is not None
+            and custom_lr_lambda.replace(" ", "") != "0.95**epoch"
+        ):
+            warnings.warn(
+                "train.scheduler.params.lr_lambda is no longer supported and is "
+                "ignored. lambdaLR and multiplicativeLR use 0.95 ** epoch.",
+                stacklevel=2,
+            )
+
+        def lr_lambda(epoch: int) -> float:
+            return 0.95**epoch
 
         if scheduler_type is None or scheduler_type == "constantLR":
             scheduler = torch.optim.lr_scheduler.ConstantLR(

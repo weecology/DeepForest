@@ -22,7 +22,8 @@ class SchedulerParamsConfig:
 
     T_max: int = 10
     eta_min: float = 1e-5
-    lr_lambda: str = "0.95 ** epoch"
+    # Deprecated and ignored; kept so older configs and checkpoints still load
+    lr_lambda: str | None = None
     step_size: int = 30
     gamma: float = 0.1
     milestones: list[int] = field(default_factory=lambda: [50, 100])

@@ -1,5 +1,6 @@
 # test main
 import os
+import warnings
 import glob
 import pytest
 import pandas as pd
@@ -899,7 +900,6 @@ def test_configure_optimizers(scheduler, expected, tmp_path):
         "params": {
             "T_max": 10,
             "eta_min": 0.00001,
-            "lr_lambda": "0.95**epoch",  # For lambdaLR and multiplicativeLR
             "step_size": 30,  # For stepLR
             "gamma": 0.1,  # For stepLR, multistepLR, and exponentialLR
             "milestones": [50, 100],  # For multistepLR
@@ -943,6 +943,33 @@ def test_configure_optimizers(scheduler, expected, tmp_path):
 
     # Assert the scheduler type
     assert type(m.trainer.lr_scheduler_configs[0].scheduler).__name__ == expected, f"Scheduler type mismatch for {scheduler_config['type']}"
+
+
+@pytest.mark.parametrize("scheduler", ["lambdaLR", "multiplicativeLR"])
+def test_lr_lambda_config_is_ignored(scheduler, tmp_path):
+    # Security regression test: lr_lambda was previously passed to eval(), so a
+    # config could execute arbitrary code. It is now ignored, but older configs and
+    # checkpoints that include it must still load.
+    def build_scheduler(lr_lambda):
+        m = main.deepforest(config_args={
+            "train": {"scheduler": {"type": scheduler, "params": {"lr_lambda": lr_lambda}}},
+            "validation": {"csv_file": get_data("testfile_deepforest.csv")},
+            "log_root": str(tmp_path),
+        })
+        return m.configure_optimizers()["lr_scheduler"]
+
+    # Custom values warn and are not executed
+    marker = tmp_path / "oops"
+    with pytest.warns(UserWarning, match="lr_lambda"):
+        lr_scheduler = build_scheduler(f"__import__('os').system('touch {marker}') or 0.5")
+    assert lr_scheduler.lr_lambdas[0](3) == 0.95**3
+    assert not marker.exists()
+
+    # The old default loads without a warning
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        lr_scheduler = build_scheduler("0.95 ** epoch")
+    assert lr_scheduler.lr_lambdas[0](2) == 0.95**2
 
 
 @pytest.fixture()
