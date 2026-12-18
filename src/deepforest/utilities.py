@@ -578,9 +578,16 @@ def read_coco(json_file):
     append = {k: v.append for k, v in data.items()}
 
     for ann in annotations:
+        # Extract bbox
+        xmin, ymin, w, h = ann["bbox"]
+        xmax = xmin + w
+        ymax = ymin + h
+
         segmentation = ann.get("segmentation")
 
-        if not isinstance(segmentation, list):
+        if not segmentation:
+            merged_poly = shapely.box(xmin, ymin, xmax, ymax)
+        elif not isinstance(segmentation, list):
             # RLE segmentation — decode via pycocotools then trace contour
             rle = segmentation
             # Compressed RLE has a string 'counts', uncompressed has a list.
@@ -613,11 +620,6 @@ def read_coco(json_file):
 
         if merged_poly.is_empty:
             continue
-
-        # Extract bbox
-        xmin, ymin, w, h = ann["bbox"]
-        xmax = xmin + w
-        ymax = ymin + h
 
         # Append values
         append["image_id"](ann["image_id"])
