@@ -8,6 +8,13 @@ from deepforest import IoU
 from deepforest.utilities import __pandas_to_geodataframe__
 
 
+def _normalize_geometry_column(dataframe):
+    """Ensure GeoDataFrames expose their active geometry as ``geometry``."""
+    if isinstance(dataframe, gpd.GeoDataFrame) and dataframe.geometry.name != "geometry":
+        return dataframe.rename_geometry("geometry")
+    return dataframe
+
+
 def _empty_result_dataframe_(group, image_path, task="box"):
     """Create an empty result dataframe for images with no predictions."""
     result_dict = {
@@ -237,21 +244,47 @@ def evaluate_geometry(
         }
     elif not isinstance(predictions, gpd.GeoDataFrame):
         predictions = __pandas_to_geodataframe__(predictions)
+    predictions = _normalize_geometry_column(predictions)
+
+    if "geometry" in ground_df.columns and not isinstance(ground_df, gpd.GeoDataFrame):
+        ground_df = __pandas_to_geodataframe__(ground_df)
+    ground_df = _normalize_geometry_column(ground_df)
+
+    for name, dataframe in (("predictions", predictions), ("ground truth", ground_df)):
+        if "geometry" in dataframe.columns and dataframe.geometry.isna().any():
+            raise ValueError(f"{name} contains missing geometries")
+
+    if geometry_type == "point":
+        for name, dataframe in (
+            ("predictions", predictions),
+            ("ground truth", ground_df),
+        ):
+            if (
+                "geometry" in dataframe.columns
+                and not dataframe.geometry.geom_type.eq("Point").all()
+            ):
+                raise ValueError(f"{name} must contain only Point geometries")
 
     # Remove empty ground truth boxes
     if geometry_type == "box":
-        ground_df = ground_df[
-            ~(
+        if {"xmin", "xmax", "ymin", "ymax"}.issubset(ground_df.columns):
+            empty_geometry = (
                 (ground_df.xmin == 0)
                 & (ground_df.xmax == 0)
                 & (ground_df.ymin == 0)
                 & (ground_df.ymax == 0)
             )
-        ]
+        else:
+            empty_geometry = ground_df.geometry.is_empty
+        ground_df = ground_df[~empty_geometry]
     elif geometry_type == "polygon":
         ground_df = ground_df[~ground_df.geometry.is_empty]
     elif geometry_type == "point":
-        ground_df = ground_df[~((ground_df.x == 0) & (ground_df.y == 0))]
+        if {"x", "y"}.issubset(ground_df.columns):
+            empty_geometry = (ground_df.x == 0) & (ground_df.y == 0)
+        else:
+            empty_geometry = ground_df.geometry.is_empty
+        ground_df = ground_df[~empty_geometry]
 
     # If all empty ground truth, return 0 recall and precision
     if ground_df.empty:

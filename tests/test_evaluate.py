@@ -15,7 +15,7 @@ from deepforest.utilities import read_file
 
 from PIL import Image
 from shapely import maximum_inscribed_circle
-from shapely.geometry import Point, box
+from shapely.geometry import Point, Polygon, box
 
 
 
@@ -153,6 +153,245 @@ def test_point_recall():
     assert "predicted_label" in results["results"].columns
     assert "true_label" in results["results"].columns
     assert "geometry" in results["results"].columns
+
+
+def test_evaluate_geometry_only_boxes():
+    """Evaluate box geometries without coordinate columns."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [box(10, 10, 50, 50)],
+        },
+        geometry="geometry",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "geometry": [box(10, 10, 50, 50)],
+        },
+        geometry="geometry",
+    )
+
+    results = evaluate.evaluate_boxes(predictions, ground_truth)
+
+    assert results["box_recall"] == 1
+    assert results["box_precision"] == 1
+
+
+def test_evaluate_geometry_only_points():
+    """Evaluate point geometries without coordinate columns."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [Point(10, 10)],
+        },
+        geometry="geometry",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "geometry": [Point(10, 10)],
+        },
+        geometry="geometry",
+    )
+
+    results = evaluate.evaluate_geometry(
+        predictions, ground_truth, geometry_type="point"
+    )
+
+    assert results["point_recall"] == 1
+    assert results["point_precision"] == 1
+
+
+def test_evaluate_geometry_only_point_at_origin():
+    """Keep a valid geometry-only point at the coordinate origin."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [Point(0, 0)],
+        },
+        geometry="geometry",
+    )
+    ground_truth = predictions.drop(columns="score").copy()
+
+    results = evaluate.evaluate_geometry(
+        predictions, ground_truth, geometry_type="point"
+    )
+
+    assert results["point_recall"] == 1
+    assert results["point_precision"] == 1
+
+
+def test_evaluate_geometry_only_empty_geometry_is_ignored():
+    """Ignore Shapely empty geometries without relying on NaN bounds."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [box(10, 10, 50, 50)],
+        },
+        geometry="geometry",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "geometry": [Polygon()],
+        },
+        geometry="geometry",
+    )
+
+    results = evaluate.evaluate_boxes(predictions, ground_truth)
+
+    assert results["results"] is None
+    assert results["box_precision"] == 0
+
+
+def test_evaluate_geometry_only_empty_prediction_is_nonmatching():
+    """Handle an empty prediction geometry without raising an exception."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [Polygon()],
+        },
+        geometry="geometry",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "geometry": [box(10, 10, 50, 50)],
+        },
+        geometry="geometry",
+    )
+
+    results = evaluate.evaluate_boxes(predictions, ground_truth)
+
+    assert results["box_recall"] == 0
+    assert results["box_precision"] == 0
+
+
+def test_evaluate_geometry_only_missing_geometry_is_rejected():
+    """Reject missing geometry instead of silently dropping an annotation."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [Point(10, 10)],
+        },
+        geometry="geometry",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "geometry": [None],
+        },
+        geometry="geometry",
+    )
+
+    with pytest.raises(ValueError, match="ground truth contains missing geometries"):
+        evaluate.evaluate_geometry(predictions, ground_truth, geometry_type="point")
+
+
+def test_evaluate_point_rejects_non_point_geometry():
+    """Reject polygon geometries when point evaluation is requested."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [Point(10, 10)],
+        },
+        geometry="geometry",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "geometry": [box(10, 10, 20, 20)],
+        },
+        geometry="geometry",
+    )
+
+    with pytest.raises(ValueError, match="ground truth must contain only Point geometries"):
+        evaluate.evaluate_geometry(predictions, ground_truth, geometry_type="point")
+
+
+def test_evaluate_geometry_mixed_representations():
+    """Allow coordinate and geometry representations to be mixed."""
+    predictions_geometry = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "geometry": [Point(10, 10)],
+        },
+        geometry="geometry",
+    )
+    ground_coordinates = pd.DataFrame(
+        {"image_path": ["plot.tif"], "label": ["Tree"], "x": [10], "y": [10]}
+    )
+    predictions_coordinates = pd.DataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "x": [10],
+            "y": [10],
+        }
+    )
+    ground_geometry = predictions_geometry.drop(columns="score").copy()
+
+    for predictions, ground_truth in (
+        (predictions_geometry, ground_coordinates),
+        (predictions_coordinates, ground_geometry),
+    ):
+        results = evaluate.evaluate_geometry(
+            predictions, ground_truth, geometry_type="point"
+        )
+        assert results["point_recall"] == 1
+        assert results["point_precision"] == 1
+
+
+def test_evaluate_geometry_nonstandard_active_geometry_name():
+    """Support GeoDataFrames whose active geometry column has another name."""
+    predictions = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "score": [0.9],
+            "shape": [Point(10, 10)],
+        },
+        geometry="shape",
+    )
+    ground_truth = gpd.GeoDataFrame(
+        {
+            "image_path": ["plot.tif"],
+            "label": ["Tree"],
+            "shape": [Point(10, 10)],
+        },
+        geometry="shape",
+    )
+
+    results = evaluate.evaluate_geometry(
+        predictions, ground_truth, geometry_type="point"
+    )
+
+    assert results["point_recall"] == 1
+    assert results["point_precision"] == 1
 
 
 def test_evaluate_boxes_no_predictions_for_image():
