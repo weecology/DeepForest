@@ -1,5 +1,63 @@
 # DeepForest Changelog
 
+## Version 2.2.0 (Date: December 18, 2026)
+
+Security release with additional model architectures and training features since 2.1.0.
+
+### Security
+
+- **Security (CWE-95):** Stop evaluating `train.scheduler.params.lr_lambda` with `eval()`. A malicious config could previously execute arbitrary code when using the `lambdaLR` or `multiplicativeLR` schedulers (#1305). Those schedulers now always use the fixed factor `0.95 ** epoch`; custom `lr_lambda` strings are ignored with a warning.
+- **Security:** Pin `pytorch-lightning<=2.6.1` and add a uv package-age cooldown as a mitigation for a compromised Lightning release window.
+
+### Highlights
+
+1. **DINOv3 RetinaNet backbone** - Optional vision-transformer backbone for RetinaNet (#1473)
+2. **Transformers AutoModel detectors** - Load Hugging Face object-detection models via Automodel (#1431)
+3. **Point detection** - Point model architecture and training support (#1381, #1396)
+4. **Polygon workflows** - Polygon dataset and supporting prediction code (#1359, #1419)
+5. **Multi-node / multi-GPU** - Cluster-oriented distributed training launchers and DDP metric fixes (#1367, #1469, #1474)
+6. **Balanced hard-negative sampling** - Detection training can oversample hard empty/background crops (#1405)
+
+### Bug Fixes
+
+- **Fix:** Gather detection metrics when a DDP rank sees no labeled crops; skip empty IoU/mAP in single-process validation (#1469)
+- **Fix:** Keep crop-model labels aligned under multi-image DDP predict (#1475)
+- **Fix:** Empty-frame box recall and related validation edge cases (#1395)
+- **Fix:** `sv.KeyPoints` confidence handling for supervision>=0.29.0 (#1483)
+- **Fix:** Use underscores instead of colons in checkpoint filenames on Windows (#1485)
+- **Fix:** Replace deprecated rasterio `is_tiled` usage (#1466)
+- **Fix:** Accept `os.PathLike` annotation paths in `split_raster` / `read_file` (#1440)
+- **Fix:** Draw plot colors in RGB order; empty DataFrame handling in geometry conversion (#1389, #1349)
+- **Fix:** Disable PIL `DecompressionBombError` for large rasters in `predict_tile` (#1326)
+- **Fix:** Skip validation metric work when `val_accuracy_interval` exceeds `max_epochs` (#1433)
+
+### Features and Enhancements
+
+- **predict_tile:** Optionally return predictions in original geo-coordinates (#1423)
+- **Prediction:** Option to skip empty/uniform frames (#1404); use `trainer.predict` for single-image prediction (#1398)
+- **RetinaNet:** Configurable `detections_per_img` and `topk_candidates` (#1314)
+- **Training:** Adam/AdamW with weight decay; mixed precision / matmul precision controls (#1372, #1356)
+- **CropModel:** Backbone factory with multiple architectures; custom image normalization (#1313, #1350)
+- **CLI:** Shapefile export from predict (#1382)
+- **Metrics:** Refactored recall/precision metric (#1343)
+- **Dependencies:** Require `numpy>=2.0.0`; drop EOL Python versions; remove runtime setuptools (#1408, #1448)
+- **Docs:** Hugging Face Spaces badge; fine-tuning documentation; broken-link cleanup (#1516, #1377, #1512)
+
+### Internal / Developer
+
+- GitHub Actions security analysis with zizmor (#1462)
+- Trusted Publisher / OIDC PyPI publish path (#1454)
+- Stale issue/PR workflow; release-age limits for CI dependency installs (#1424, #1463)
+- Pre-commit and Action pin updates; Codecov upload consolidation (#1452, #1453)
+- JOSS paper materials (#1432)
+
+### Breaking / behavior notes
+
+- Custom `lr_lambda` expressions are no longer executed. Use another scheduler type if you need a different schedule.
+- Python support follows `requires-python = ">=3.11,<3.15"`.
+
+---
+
 ## Version 2.1.0 (Date: February 25, 2026)
 
 The most important changes since 2.0.0:

@@ -263,6 +263,9 @@ The scheduler types supported are:
 - **reduceLROnPlateau**: ReduceLROnPlateau
 
 **lambdaLR** and **multiplicativeLR** use a fixed factor of `0.95 ** epoch`.
+Custom `lr_lambda` strings are ignored (with a warning) and are no longer
+passed to `eval()`, which previously allowed arbitrary code execution from a
+malicious config (CWE-95; see #1305).
 
 ### Epochs
 
