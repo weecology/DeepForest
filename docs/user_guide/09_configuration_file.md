@@ -59,7 +59,6 @@ train:
             # Common parameters
             T_max: 10
             eta_min: 0.00001
-            lr_lambda: "0.95 ** epoch"  # For lambdaLR and multiplicativeLR
             step_size: 30  # For stepLR
             gamma: 0.1  # For stepLR, multistepLR, and exponentialLR
             milestones: [50, 100]  # For multistepLR
@@ -262,6 +261,8 @@ The scheduler types supported are:
 - **multistepLR**: MultiStepLR
 - **exponentialLR**: ExponentialLR
 - **reduceLROnPlateau**: ReduceLROnPlateau
+
+**lambdaLR** and **multiplicativeLR** use a fixed factor of `0.95 ** epoch`.
 
 ### Epochs
 
