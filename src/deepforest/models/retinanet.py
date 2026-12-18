@@ -92,6 +92,11 @@ class RetinaNetHub(RetinaNet, PyTorchModelHubMixin):
             )
         if len(set(label_dict.values())) != len(label_dict):
             raise ValueError("Found duplicate label IDs in label_dict.")
+        if sorted(label_dict.values()) != list(range(num_classes)):
+            raise ValueError(
+                f"label_dict {label_dict} has invalid IDs for num_classes={num_classes}. "
+                f"Label IDs must run from 0 to {num_classes - 1}; no background class is needed."
+            )
 
     def _adjust_classes(self, num_classes):
         self.num_classes = num_classes

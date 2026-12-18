@@ -160,6 +160,12 @@ Under the hood, the following steps are taken:
 
 If you modify the defaulf configuration, we assume that you intend to train on your own data, and we will respect your overrides.
 
+### Label IDs start at 0
+
+Class IDs in `label_dict` must start from `0` and go to `num_classes - 1`, with no reserved background class (for example, `{"Tree": 0}` with `num_classes=1`).
+
+Although the `torchvision` `RetinaNet` documentation mentions including a background class, its underlying implementation indexes targets from `0` and does not require one.
+
 ## Disable the progress bar
 
 If you want to disable the progress bar while training change the `create_trainer` call to:
