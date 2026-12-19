@@ -55,6 +55,25 @@ resnet_normalize = transforms.Normalize(
 )
 
 
+def _image_to_hwc(image):
+    """Prepare an in-memory image so its crops match crops read from disk.
+
+    Returns a channels-last array. uint8 images are kept as is; other
+    types become float32 in [0, 1], scaled down from 0-255 if needed, so
+    ``transforms.ToTensor`` gives the same values either way.
+    """
+    image = np.asarray(image)
+    if image.ndim != 3:
+        raise ValueError(f"Expected a 3 dimensional image, got shape {image.shape}")
+    if image.shape[-1] != 3 and image.shape[0] == 3:
+        image = np.moveaxis(image, 0, -1)
+    if image.dtype != np.uint8:
+        image = image.astype("float32")
+        if image.max() > 1 or image.min() < 0:
+            image = image / 255.0
+    return image
+
+
 class BoundingBoxDataset(Dataset):
     """Dataset for bounding box predictions on single images.
 
@@ -65,6 +84,9 @@ class BoundingBoxDataset(Dataset):
         augmentations: Augmentation configuration
         resize: Optional list of [height, width] for resizing. Defaults to [224, 224]
         expand: expand: number of context pixels to add to input bounding boxes
+        image: Optional in-memory image array (channels last or first) to crop
+            from instead of reading the file in ``image_path``. When given,
+            ``root_dir`` is not used.
 
     Note: Use the expand option to sample a larger area around the source bounding box. This may improve classification accuracy by providing the model with increased context. The sampling window is increased by `expand` pixels on all sides and then clamped to the image bounds.
 
@@ -82,6 +104,7 @@ class BoundingBoxDataset(Dataset):
         resize_interpolation: str = "bilinear",
         normalize=None,
         expand: int = 0,
+        image=None,
     ):
         self.df = df
 
@@ -100,15 +123,22 @@ class BoundingBoxDataset(Dataset):
             raise ValueError("expand must be >= 0")
         self.expand = int(expand)
 
-        unique_image = self.df["image_path"].unique()
-        assert len(unique_image) == 1, (
-            "There should be only one unique image for this class object"
-        )
+        if image is not None:
+            # Crop from the in-memory image instead of reading from disk
+            self.src = None
+            self.image = _image_to_hwc(image)
+            self._image_height, self._image_width = self.image.shape[:2]
+        else:
+            unique_image = self.df["image_path"].unique()
+            assert len(unique_image) == 1, (
+                "There should be only one unique image for this class object"
+            )
 
-        # Open the image using rasterio
-        self.src = rio.open(os.path.join(root_dir, unique_image[0]))
-        self._image_width = self.src.width
-        self._image_height = self.src.height
+            # Open the image using rasterio
+            self.image = None
+            self.src = rio.open(os.path.join(root_dir, unique_image[0]))
+            self._image_width = self.src.width
+            self._image_height = self.src.height
 
     def __len__(self):
         """Return number of samples."""
@@ -141,8 +171,11 @@ class BoundingBoxDataset(Dataset):
         row_off = int(ymin)
         width = int(max(1, xmax - xmin))
         height = int(max(1, ymax - ymin))
-        box = self.src.read(window=Window(col_off, row_off, width, height))
-        box = np.rollaxis(box, 0, 3)
+        if self.image is not None:
+            box = self.image[row_off : row_off + height, col_off : col_off + width]
+        else:
+            box = self.src.read(window=Window(col_off, row_off, width, height))
+            box = np.rollaxis(box, 0, 3)
 
         if self.transform:
             image = self.transform(box)

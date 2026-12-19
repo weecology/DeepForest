@@ -1011,6 +1011,33 @@ def test_predict_tile_with_crop_model(m, config):
     assert result.cropmodel_label.isin(labels).all()
 
 
+def test_predict_tile_with_crop_model_in_memory_image(m):
+    """predict_tile(image=..., crop_model=...) matches predict_tile(path=...)."""
+    path = get_data("SOAP_061.png")
+    image = np.array(Image.open(path).convert("RGB")).astype("float32")
+    crop_model = [model.CropModel(), model.CropModel()]
+    for cm in crop_model:
+        cm.create_model(num_classes=2)
+        cm.label_dict = {"Dead": 0, "Alive": 1}
+        cm.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
+
+    m.config.train.fast_dev_run = False
+    m.create_trainer()
+    kwargs = dict(patch_size=400, patch_overlap=0.05, iou_threshold=0.15,
+                  crop_model=crop_model)
+    from_path = m.predict_tile(path=path, **kwargs)
+    from_image = m.predict_tile(image=image, **kwargs)
+
+    assert not from_image.empty
+    box_cols = ["xmin", "ymin", "xmax", "ymax"]
+    crop_cols = [f"cropmodel_{x}_{i}" for i in range(2) for x in ("label", "score")]
+    from_path = from_path.sort_values(box_cols).reset_index(drop=True)
+    from_image = from_image.sort_values(box_cols).reset_index(drop=True)
+    pd.testing.assert_frame_equal(from_image[box_cols + crop_cols],
+                                  from_path[box_cols + crop_cols],
+                                  check_exact=False, atol=1e-4)
+
+
 def test_predict_tile_with_crop_model_empty(m_without_release):
     """If the model return is empty, the crop model should return an empty dataframe"""
     path = get_data("SOAP_061.png")
