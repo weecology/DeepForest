@@ -6,7 +6,7 @@ import torch
 
 from deepforest.models import retinanet
 
-os.environ['KMP_DUPLICATE_LIB_OK'] = 'True'
+os.environ["KMP_DUPLICATE_LIB_OK"] = "True"
 
 
 # Empty tester from https://github.com/datumbox/vision/blob/06ebee1a9f10c76d8ac5768fd578362dd5ace6e9/test/test_models_detection_negative_samples.py#L14
@@ -18,7 +18,7 @@ def _make_empty_sample():
         "labels": torch.zeros(0, dtype=torch.int64),
         "image_id": 4,
         "area": (boxes[:, 3] - boxes[:, 1]) * (boxes[:, 2] - boxes[:, 0]),
-        "iscrowd": torch.zeros((0,), dtype=torch.int64)
+        "iscrowd": torch.zeros((0,), dtype=torch.int64),
     }
 
     targets = [negative_target]
@@ -30,11 +30,6 @@ def test_retinanet(config):
     assert r
 
 
-def retinanet_check_model(config):
-    r = retinanet.Model(config)
-    r.check_model()
-
-
 @pytest.mark.parametrize("num_classes", [1, 2, 10])
 def test_create_model(config, num_classes):
     config.num_classes = num_classes
@@ -42,7 +37,7 @@ def test_create_model(config, num_classes):
     retinanet_model = retinanet.Model(config).create_model()
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    _ = retinanet_model(x)
 
 
 def test_forward_empty(config):
@@ -50,7 +45,7 @@ def test_forward_empty(config):
     model = r.create_model()
     image, targets = _make_empty_sample()
     loss = model(image, targets)
-    assert torch.equal(loss["bbox_regression"], torch.tensor(0.))
+    assert torch.equal(loss["bbox_regression"], torch.tensor(0.0))
 
 
 # Can we update parameters after training
@@ -60,18 +55,21 @@ def test_maintain_parameters(config):
     assert retinanet_model.score_thresh == config.score_thresh
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    _ = retinanet_model(x)
     assert retinanet_model.score_thresh == config.score_thresh
 
     retinanet_model.score_thresh = 0.9
     retinanet_model.eval()
     x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
-    predictions = retinanet_model(x)
+    _ = retinanet_model(x)
     assert retinanet_model.score_thresh == 0.9
+
 
 def test_retinanet_override_class(tmpdir):
     # Check we correctly override num_classes and label_dict
-    model = retinanet.RetinaNetHub.from_pretrained("weecology/deepforest-tree", num_classes=2, label_dict={"Tree": 0, "Shrub": 1})
+    model = retinanet.RetinaNetHub.from_pretrained(
+        "weecology/deepforest-tree", num_classes=2, label_dict={"Tree": 0, "Shrub": 1}
+    )
     assert model.label_dict == {"Tree": 0, "Shrub": 1}
     assert model.head.classification_head.num_classes == 2
 
@@ -81,10 +79,13 @@ def test_retinanet_override_class(tmpdir):
     assert model2.label_dict == {"Tree": 0, "Shrub": 1}
     assert model2.head.classification_head.num_classes == 2
 
+
 def test_retinanet_override_class_error():
     # Mismatch between label_dict and class count
     with pytest.raises(ValueError):
-        retinanet.RetinaNetHub.from_pretrained("weecology/deepforest-tree", num_classes=1, label_dict={"Tree": 0, "Shrub": 1})
+        retinanet.RetinaNetHub.from_pretrained(
+            "weecology/deepforest-tree", num_classes=1, label_dict={"Tree": 0, "Shrub": 1}
+        )
 
 
 @pytest.mark.parametrize(

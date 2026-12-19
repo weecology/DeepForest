@@ -7,8 +7,7 @@ import pandas as pd
 import pytest
 import shapely
 
-from deepforest import IoU
-from deepforest import get_data
+from deepforest import IoU, get_data
 
 
 def test_compute_IoU(m):
@@ -16,12 +15,15 @@ def test_compute_IoU(m):
     predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
     ground_truth = pd.read_csv(csv_file)
 
-    predictions['geometry'] = predictions.apply(lambda x: shapely.geometry.box(x.xmin, x.ymin, x.xmax, x.ymax), axis=1)
-    predictions = gpd.GeoDataFrame(predictions, geometry='geometry')
+    predictions["geometry"] = predictions.apply(
+        lambda x: shapely.geometry.box(x.xmin, x.ymin, x.xmax, x.ymax), axis=1
+    )
+    predictions = gpd.GeoDataFrame(predictions, geometry="geometry")
 
-    ground_truth['geometry'] = ground_truth.apply(lambda x: shapely.geometry.box(x.xmin, x.ymin, x.xmax, x.ymax),
-                                                  axis=1)
-    ground_truth = gpd.GeoDataFrame(ground_truth, geometry='geometry')
+    ground_truth["geometry"] = ground_truth.apply(
+        lambda x: shapely.geometry.box(x.xmin, x.ymin, x.xmax, x.ymax), axis=1
+    )
+    ground_truth = gpd.GeoDataFrame(ground_truth, geometry="geometry")
 
     ground_truth.label = 0
     predictions.label = 0
@@ -72,9 +74,7 @@ def test_match_points():
     assert unmatched_row["distance"] == float("inf")
     assert pd.isna(unmatched_row["prediction_id"])
 
-    multi_image_sub = submission.assign(
-        image_path=["OSBS_029.tif", "other.tif"]
-    )
+    multi_image_sub = submission.assign(image_path=["OSBS_029.tif", "other.tif"])
     with pytest.raises(ValueError, match="More than one image"):
         IoU.match_points(ground_truth, multi_image_sub)
 

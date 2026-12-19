@@ -6,17 +6,12 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
-
-from deepforest import IoU
-from deepforest import evaluate
-from deepforest import get_data
-from deepforest import main
-from deepforest.utilities import read_file
-
 from PIL import Image
 from shapely import maximum_inscribed_circle
 from shapely.geometry import Point, box
 
+from deepforest import IoU, evaluate, get_data, main
+from deepforest.utilities import read_file
 
 
 def test_evaluate_image(m):
@@ -30,7 +25,7 @@ def test_evaluate_image(m):
         ground_df=ground_truth,
         numeric_to_label_dict={0: "Tree"},
         iou_threshold=0.4,
-        geometry_type="box"
+        geometry_type="box",
     )
 
     assert result["results"].shape[0] == ground_truth.shape[0]
@@ -51,8 +46,7 @@ def test_evaluate_boxes(m):
     predictions.label = "Tree"
     ground_truth = read_file(csv_file)
     predictions = predictions.loc[range(10)]
-    results = evaluate.evaluate_geometry(predictions=predictions,
-                                      ground_df=ground_truth)
+    results = evaluate.evaluate_geometry(predictions=predictions, ground_df=ground_truth)
 
     assert results["results"].shape[0] == ground_truth.shape[0]
     assert results["box_recall"] > 0.1
@@ -71,9 +65,8 @@ def test_evaluate_boxes_multiclass():
     # Manipulate the data to create some false positives
     predictions = ground_truth.copy()
     predictions["score"] = 1
-    predictions.iloc[[36, 35, 34], predictions.columns.get_indexer(['label'])]
-    results = evaluate.evaluate_geometry(predictions=predictions,
-                                      ground_df=ground_truth)
+    predictions.iloc[[36, 35, 34], predictions.columns.get_indexer(["label"])]
+    results = evaluate.evaluate_geometry(predictions=predictions, ground_df=ground_truth)
 
     assert results["results"].shape[0] == ground_truth.shape[0]
     assert results["class_recall"].shape == (2, 4)
@@ -87,17 +80,20 @@ def test_evaluate_boxes_save_images():
     # Manipulate the data to create some false positives
     predictions = ground_truth.copy()
     predictions["score"] = 1
-    predictions.iloc[[36, 35, 34], predictions.columns.get_indexer(['label'])]
-    results = evaluate.evaluate_geometry(predictions=predictions,
-                                      ground_df=ground_truth)
+    predictions.iloc[[36, 35, 34], predictions.columns.get_indexer(["label"])]
+    results = evaluate.evaluate_geometry(predictions=predictions, ground_df=ground_truth)
 
 
 def test_evaluate_empty(m, tmp_path):
     # Evaluate with an empty model which should return no predictions.
-    m = main.deepforest(config_args={"model": {"name": None},
-                                     "label_dict": {"Tree": 0},
-                                     "num_classes": 1,
-                                     "log_root": str(tmp_path)})
+    m = main.deepforest(
+        config_args={
+            "model": {"name": None},
+            "label_dict": {"Tree": 0},
+            "num_classes": 1,
+            "log_root": str(tmp_path),
+        }
+    )
     csv_file = get_data("OSBS_029.csv")
     results = m.evaluate(csv_file, root_dir=os.path.dirname(csv_file))
 
@@ -109,40 +105,41 @@ def test_evaluate_empty(m, tmp_path):
 @pytest.fixture
 def sample_results():
     # Create a sample DataFrame for testing
-    data = {'true_label': [1, 1, 2], 'predicted_label': [1, 2, 1]}
+    data = {"true_label": [1, 1, 2], "predicted_label": [1, 2, 1]}
     return pd.DataFrame(data)
 
 
 def test_compute_class_recall(sample_results):
     # Test case with sample data
-    expected_recall = pd.DataFrame({
-        'label': [1, 2],
-        'recall': [0.5, 0],
-        'precision': [0.5, 0],
-        'size': [2, 1]
-    }).reset_index(drop=True)
+    expected_recall = pd.DataFrame(
+        {"label": [1, 2], "recall": [0.5, 0], "precision": [0.5, 0], "size": [2, 1]}
+    ).reset_index(drop=True)
 
     assert evaluate.compute_class_recall(sample_results).equals(expected_recall)
 
 
 def test_point_recall():
     # Sample dataframe with one correct prediction
-    predictions = pd.DataFrame({
-        "image_path": ["OSBS_029.png"],
-        "x": [1],
-        "y": [25],
-        "label": ["A"],
-    })
-    ground_df = pd.DataFrame({
-        "image_path": ["OSBS_029.png", "OSBS_029.png"],
-        "x": [1.5, 20],
-        "y": [30, 300],
-        "label": ["A", "B"],
-    })
+    predictions = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.png"],
+            "x": [1],
+            "y": [25],
+            "label": ["A"],
+        }
+    )
+    ground_df = pd.DataFrame(
+        {
+            "image_path": ["OSBS_029.png", "OSBS_029.png"],
+            "x": [1.5, 20],
+            "y": [30, 300],
+            "label": ["A", "B"],
+        }
+    )
 
-    results = evaluate.evaluate_geometry(ground_df=ground_df,
-                                            predictions=predictions,
-                                            geometry_type="point")
+    results = evaluate.evaluate_geometry(
+        ground_df=ground_df, predictions=predictions, geometry_type="point"
+    )
 
     # We predicted one of the two points correctly
     assert results["point_recall"] == 0.5
@@ -168,7 +165,7 @@ def test_evaluate_boxes_no_predictions_for_image():
             "xmax": [30, 70],
             "ymax": [30, 70],
         },
-        index=[100, 200]  # Non-default index to trigger the issue
+        index=[100, 200],  # Non-default index to trigger the issue
     )
     ground_truth["geometry"] = ground_truth.apply(
         lambda row: box(row["xmin"], row["ymin"], row["xmax"], row["ymax"]), axis=1
@@ -192,9 +189,7 @@ def test_evaluate_boxes_no_predictions_for_image():
 
     # Should not raise TypeError
     results = evaluate.evaluate_geometry(
-        predictions=predictions,
-        ground_df=ground_truth,
-        iou_threshold=0.4
+        predictions=predictions, ground_df=ground_truth, iou_threshold=0.4
     )
 
     # Verify results structure
@@ -271,14 +266,11 @@ def test_evaluate_boxes_as_geometry(m, geometry_type, ground_truth_file, thresho
             lambda row: Point(
                 (row["xmin"] + row["xmax"]) / 2,
                 (row["ymin"] + row["ymax"]) / 2,
-            ).buffer(
-                min(row["xmax"] - row["xmin"], row["ymax"] - row["ymin"]) / 2
-            ),
+            ).buffer(min(row["xmax"] - row["xmin"], row["ymax"] - row["ymin"]) / 2),
             axis=1,
         )
 
     ground_df = read_file(get_data(ground_truth_file))
-
 
     results = evaluate.evaluate_geometry(
         predictions=predictions,
@@ -310,7 +302,8 @@ def test_validate_predictions_match_predict_file(m):
         val_preds = pd.concat(m.predictions, ignore_index=True)
     else:
         val_preds = pd.DataFrame(
-            columns=["image_path", "xmin", "ymin", "xmax", "ymax", "label"])
+            columns=["image_path", "xmin", "ymin", "xmax", "ymax", "label"]
+        )
 
     # Predict through inference path
     infer_preds = m.predict_file(csv_file=csv_file, root_dir=root_dir)
@@ -348,14 +341,16 @@ def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
     # Build a CSV with empty annotations (0,0,0,0) for validation compatibility
     # predict_file only needs image_path, but validation requires full annotation format
     csv_path = os.path.join(tmp_path, "mixed_images.csv")
-    df = pd.DataFrame({
-        "image_path": [small_name, large_name],
-        "xmin": [0, 0],
-        "ymin": [0, 0],
-        "xmax": [0, 0],
-        "ymax": [0, 0],
-        "label": ["Tree", "Tree"]
-    })
+    df = pd.DataFrame(
+        {
+            "image_path": [small_name, large_name],
+            "xmin": [0, 0],
+            "ymin": [0, 0],
+            "xmax": [0, 0],
+            "ymax": [0, 0],
+            "label": ["Tree", "Tree"],
+        }
+    )
     df.to_csv(csv_path, index=False)
 
     # Configure validation to use the mixed-size images
@@ -373,7 +368,8 @@ def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
         val_preds = pd.concat(m.predictions, ignore_index=True)
     else:
         val_preds = pd.DataFrame(
-            columns=["image_path", "xmin", "ymin", "xmax", "ymax", "label"])
+            columns=["image_path", "xmin", "ymin", "xmax", "ymax", "label"]
+        )
 
     # Predict through inference path
     # Don't pass size to avoid resizing - coordinates should be in original image space
@@ -384,8 +380,12 @@ def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
 
     # Compare predictions by image_path to ensure matching
     # Sort both dataframes for comparison
-    val_preds_sorted = val_preds.sort_values(by=["image_path", "xmin", "ymin"]).reset_index(drop=True)
-    infer_preds_sorted = infer_preds.sort_values(by=["image_path", "xmin", "ymin"]).reset_index(drop=True)
+    val_preds_sorted = val_preds.sort_values(
+        by=["image_path", "xmin", "ymin"]
+    ).reset_index(drop=True)
+    infer_preds_sorted = infer_preds.sort_values(
+        by=["image_path", "xmin", "ymin"]
+    ).reset_index(drop=True)
 
     # Compare the first row of the predictions if both are non-empty
     if not val_preds_sorted.empty and not infer_preds_sorted.empty:
