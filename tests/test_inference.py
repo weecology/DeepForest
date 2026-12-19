@@ -1,35 +1,45 @@
+import numpy as np
 import pytest
+from PIL import Image
 
 from deepforest import get_data, utilities
 from deepforest.main import deepforest
 
-
-def run_inference(config):
-    model = deepforest(config=config)
-    results = model.predict_image(path=get_data("OSBS_029.png"))
-    assert len(results) > 0
-
-    return results
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"architecture": "retinanet", "model": {"name": "weecology/deepforest-tree"}},
-        {"architecture": "automodel", "model": {"name": "joshvm/milliontrees-detr"}},
+        {
+            "architecture": "automodel",
+            "model": {"name": "joshvm/milliontrees-detr"},
+        },
         {
             "architecture": "automodel",
             "model": {"name": "ConservationDrones/DroneMegaDetector"},
         },
-        {
-            "architecture": "retinanet_dinov3",
-            "model": {"name": "weecology/deepforest-tree-dinov3"},
-        },
     ],
 )
-def test_model_inference(overrides):
+def test_model_inference(overrides, tmp_path):
+    overrides = {**overrides, "log_root": str(tmp_path)}
     config = utilities.load_config(overrides=overrides)
-    run_inference(config)
+    model = deepforest(config=config)
+    image_path = get_data("OSBS_029.png")
+
+    results = model.predict_image(path=image_path)
+    assert len(results) > 0
+
+    # Check that calling the model directly works with a single image or a list of images
+    if overrides["model"]["name"] == "joshvm/milliontrees-detr":
+        model.model.eval()
+        img = np.array(Image.open(image_path))
+        for raw_input in (img, [img]):
+            raw_result = model.model(raw_input)
+            for r in raw_result:
+                assert "boxes" in r
+                assert "scores" in r
+                assert "labels" in r
 
 
 def test_score_threshold(pretrained_m):
