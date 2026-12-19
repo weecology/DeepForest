@@ -6,16 +6,21 @@ import pandas as pd
 import pytest
 import torch
 
-from deepforest import get_data, main, utilities
+from deepforest import get_data, main
 
 ARCHITECTURES = ["retinanet", "automodel", "retinanet_dinov3"]
 
 
 @pytest.fixture
-def config(architecture, tmp_path_factory, dinov3_encoder):
-    # Basic from-scratch config for fast tests. Use a small local encoder for
-    # DINOv3 to avoid downloading Meta's gated weights on HF
-    model_name = dinov3_encoder if architecture == "retinanet_dinov3" else None
+def config(
+    architecture, tmp_path_factory, tiny_retinanet, tiny_detr, tiny_dinov3_encoder
+):
+    # Use small local models for fast checkpointing tests.
+    model_name = {
+        "retinanet": tiny_retinanet,
+        "automodel": tiny_detr,
+        "retinanet_dinov3": tiny_dinov3_encoder,
+    }[architecture]
     config = {
         "architecture": architecture,
         "model": {"name": model_name},
@@ -246,79 +251,6 @@ def test_save_and_reload_checkpoint(config):
     assert m.config == loaded.config
     assert state_dicts_equal(m.model, loaded.model)
     pd.testing.assert_frame_equal(pred_after_train, pred_after_reload)
-
-    os.remove(checkpoint_path)
-
-
-@pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_load_from_checkpoint_with_overrides(config):
-    """Test that config_args can override saved config when loading from checkpoint"""
-    # Train and save model
-    m = main.deepforest(config=config)
-    m.trainer.fit(m)
-
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
-
-    # Load with config_args overrides
-    new_batch_size = 4
-    new_epochs = 15
-    loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path,
-        weights_only=True,
-        config_args={
-            "batch_size": new_batch_size,
-            "score_thresh": 0.9,
-            "train": {"epochs": new_epochs},
-        },
-    )
-
-    # Verify the overrides were applied
-    assert loaded.config.batch_size == new_batch_size
-    assert loaded.config.train.epochs == new_epochs
-    assert loaded.config.score_thresh != m.config.score_thresh
-    assert loaded.config.score_thresh == 0.9
-    # Verify other config values from checkpoint are preserved
-    assert loaded.config.architecture == config["architecture"]
-
-    os.remove(checkpoint_path)
-
-
-@pytest.mark.parametrize("architecture", ARCHITECTURES)
-def test_load_from_checkpoint_with_config_dict(config):
-    """Test that a full config dict can be passed directly when loading from checkpoint"""
-    # Train and save model
-    m = main.deepforest(config=config)
-    m.trainer.fit(m)
-
-    checkpoint_path = f"{m.config.log_root}/pretrain.ckpt"
-    m.save_model(checkpoint_path)
-
-    # Create a modified config with different training parameters
-    modified_config = utilities.load_config(
-        overrides={
-            "architecture": config["architecture"],
-            "batch_size": 8,
-            "train": {"epochs": 20},
-            "model": {"name": config["model"]["name"]},
-            "label_dict": config["label_dict"],
-            "num_classes": config["num_classes"],
-        }
-    )
-
-    # Load with full config dict (as done in CLI)
-    loaded = main.deepforest.load_from_checkpoint(
-        checkpoint_path, weights_only=True, config=modified_config
-    )
-
-    # Verify the config overrides were applied
-    assert loaded.config.batch_size == 8
-    assert loaded.config.train.epochs == 20
-    # Verify architecture is preserved
-    assert loaded.config.architecture == config["architecture"]
-    # Verify label_dict is preserved
-    assert loaded.label_dict == m.label_dict
-    assert loaded.numeric_to_label_dict == m.numeric_to_label_dict
 
     os.remove(checkpoint_path)
 

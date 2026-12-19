@@ -25,74 +25,17 @@ from torch.utils.data import DataLoader
 from deepforest import get_data, main, model
 from deepforest.datasets import prediction
 from deepforest.metrics import RecallPrecision
+from deepforest.models.retinanet import RetinaNetHub
 from deepforest.utilities import format_geometry, read_file
 from deepforest.visualize import plot_results
 
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
 
+# A lightweight model that emits no detections
 @pytest.fixture()
-def two_class_m(tmp_path_factory):
-    m = main.deepforest(
-        config_args={"num_classes": 2, "label_dict": {"Alive": 0, "Dead": 1}}
-    )
-    m.config.train.csv_file = get_data("testfile_multi.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("testfile_multi.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-
-    m.config.validation["csv_file"] = get_data("testfile_multi.csv")
-    m.config.validation["root_dir"] = os.path.dirname(get_data("testfile_multi.csv"))
-    m.config.validation["val_accuracy_interval"] = 1
-
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-
-    return m
-
-
-@pytest.fixture()
-def m(tmp_path_factory):
-    m = main.deepforest()
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers = 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
-
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
-
-    return m
-
-
-# A random-initialized model
-@pytest.fixture()
-def m_without_release(tmp_path_factory):
-    m = main.deepforest(
-        config_args={"model": {"name": None}, "num_classes": 1, "label_dict": {"Tree": 0}}
-    )
-    m.config.train.csv_file = get_data("example.csv")
-    m.config.train.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.train.fast_dev_run = True
-    m.config.batch_size = 2
-
-    m.config.validation.csv_file = get_data("example.csv")
-    m.config.validation.root_dir = os.path.dirname(get_data("example.csv"))
-    m.config.workers = 0
-    m.config.validation.val_accuracy_interval = 1
-    m.config.train.epochs = 2
-
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-
-    m.create_trainer()
+def m_without_release(m):
+    m.config.score_thresh = 1.0
     return m
 
 
@@ -122,8 +65,8 @@ def big_file(tmp_path):
     return str(tmp_path / "annotations.csv")
 
 
-def test_m_has_tree_model_loaded(m):
-    boxes = m.predict_image(path=get_data("OSBS_029.tif"))
+def test_m_has_tree_model_loaded(pretrained_m):
+    boxes = pretrained_m.predict_image(path=get_data("OSBS_029.tif"))
     assert not boxes.empty
 
 
@@ -151,7 +94,7 @@ def test_tensorboard_logger(m, tmp_path):
         print("TensorBoard is not installed. Skipping test_tensorboard_logger.")
 
 
-def test_create_trainer_uses_runtime_config(monkeypatch):
+def test_create_trainer_uses_runtime_config(tiny_detr, monkeypatch):
     captured_kwargs = {}
 
     class FakeTrainer:
@@ -162,10 +105,11 @@ def test_create_trainer_uses_runtime_config(monkeypatch):
 
     m = main.deepforest(
         config_args={
-            "model": {"name": None},
+            "architecture": "automodel",
+            "model": {"name": tiny_detr},
             "num_classes": 1,
             "label_dict": {"Tree": 0},
-        }
+        },
     )
 
     m.config.devices = 2
@@ -187,7 +131,10 @@ def test_create_trainer_uses_runtime_config(monkeypatch):
     assert captured_kwargs["use_distributed_sampler"] is True
 
 
-def test_load_model(m):
+def test_load_model(tiny_retinanet, tmp_path):
+    m = main.deepforest(
+        config_args={"model": {"name": tiny_retinanet}, "log_root": str(tmp_path)}
+    )
     imgpath = get_data("OSBS_029.png")
     m.load_model("ethanwhite/df-test")
     boxes = m.predict_image(path=imgpath)
@@ -279,13 +226,30 @@ def test_validate(m):
         ("automodel", "auto"),
     ],
 )
-def test_train_single(m_without_release, architecture, accelerator):
-    m_without_release.config.architecture = architecture
-    m_without_release.config.accelerator = accelerator
-    m_without_release.create_model()
-    m_without_release.config.train.fast_dev_run = False
-    m_without_release.create_trainer(limit_train_batches=1)
-    m_without_release.trainer.fit(m_without_release)
+def test_train_single(tmp_path, tiny_retinanet, tiny_detr, architecture, accelerator):
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    model_name = tiny_detr if architecture == "automodel" else tiny_retinanet
+    m = main.deepforest(
+        config_args={
+            "architecture": architecture,
+            "accelerator": accelerator,
+            "model": {"name": model_name},
+            "num_classes": 1,
+            "label_dict": {"Tree": 0},
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": False,
+                "epochs": 1,
+            },
+        }
+    )
+    m.create_trainer(limit_train_batches=1, limit_val_batches=0, num_sanity_val_steps=0)
+    m.trainer.fit(m)
 
 
 def test_train_preload_images(m):
@@ -335,15 +299,15 @@ def test_train_multi(two_class_m):
     two_class_m.trainer.fit(two_class_m)
 
 
-def test_model_multi_from_single(tmp_path):
+def test_model_multi_from_single(tiny_retinanet, tmp_path):
     # Check we can go from a single-class model to multi
     labels = {"Alive": 0, "Dead": 1}
-    # Explicitly load a single-class tree model
+    # Explicitly load a single-class RetinaNet to exercise RetinaNetHub._adjust_classes
     m = main.deepforest(
         config_args={
             "architecture": "retinanet",
             "num_classes": 2,
-            "model": {"name": "weecology/deepforest-tree"},
+            "model": {"name": tiny_retinanet},
             "label_dict": labels,
             "log_root": str(tmp_path),
         }
@@ -351,29 +315,34 @@ def test_model_multi_from_single(tmp_path):
 
     # Check model shape is correct:
     assert m.model.num_classes == 2
-
     # Check our label dict was not overriden
     assert m.label_dict == labels
 
 
 def test_model_single_from_multi(tmp_path):
     # Check we can go from a multi-class model to a single-class.
-    labels = {
-        "Test": 0,
-    }
+    multi_dir = tmp_path / "multi-retinanet"
+    RetinaNetHub(
+        num_classes=2,
+        label_dict={"Alive": 0, "Dead": 1},
+        score_thresh=0.1,
+        min_size=128,
+        max_size=256,
+    ).save_pretrained(multi_dir)
+
+    labels = {"Test": 0}
     m = main.deepforest(
         config_args={
             "architecture": "retinanet",
             "num_classes": 1,
             "label_dict": labels,
-            "model": {"name": "weecology/everglades-bird-species-detector"},
-            "log_root": str(tmp_path),
+            "model": {"name": str(multi_dir)},
+            "log_root": str(tmp_path / "logs"),
         }
     )
 
     # Check model shape is correct:
     assert m.model.num_classes == 1
-
     # Check label dict is as expected
     assert m.label_dict == labels
 
@@ -433,16 +402,16 @@ def test_train_no_validation(m):
     m.trainer.fit(m)
 
 
-def test_predict_image_empty(m):
+def test_predict_image_empty(pretrained_m):
     image = np.random.random((400, 400, 3)).astype("float32")
-    prediction = m.predict_image(image=image)
+    prediction = pretrained_m.predict_image(image=image)
 
     assert prediction is None
 
 
-def test_predict_image_fromfile(m):
+def test_predict_image_fromfile(pretrained_m):
     path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
-    prediction = m.predict_image(path=path)
+    prediction = pretrained_m.predict_image(path=path)
 
     assert isinstance(prediction, pd.DataFrame)
     assert set(prediction.columns) == {
@@ -531,9 +500,9 @@ def test_predict_tile_empty(m_without_release, path):
 
 
 @pytest.mark.parametrize("dataloader_strategy", ["single", "window", "batch"])
-def test_predict_tile(m, path, dataloader_strategy):
-    m.config.train.fast_dev_run = False
-    m.create_trainer()
+def test_predict_tile(pretrained_m, path, dataloader_strategy):
+    pretrained_m.config.train.fast_dev_run = False
+    pretrained_m.create_trainer()
 
     if dataloader_strategy == "single":
         image_path = path
@@ -542,7 +511,7 @@ def test_predict_tile(m, path, dataloader_strategy):
     else:
         image_path = [path]
 
-    prediction = m.predict_tile(
+    prediction = pretrained_m.predict_tile(
         path=image_path,
         patch_size=300,
         dataloader_strategy=dataloader_strategy,
@@ -756,10 +725,10 @@ def test_predict_tile_from_array(m, path):
     assert not prediction.empty
 
 
-def test_evaluate(m):
+def test_evaluate(pretrained_m):
     csv_file = get_data("OSBS_029.csv")
     df = pd.read_csv(csv_file)
-    results = m.evaluate(csv_file)
+    results = pretrained_m.evaluate(csv_file)
 
     # Metrics are sane
     assert np.round(results["box_precision"], 2) > 0.5
@@ -801,35 +770,55 @@ def test_train_callbacks(m):
     trainer.fit(m, train_ds)
 
 
-def test_over_score_thresh(m):
+def test_over_score_thresh(pretrained_m):
     """A user might want to change the config after model training and update the score thresh"""
     img = get_data("OSBS_029.png")
-    original_score_thresh = m.model.score_thresh
+    original_score_thresh = pretrained_m.model.score_thresh
     high_thresh = 0.6
-    m.model.score_thresh = high_thresh
+    pretrained_m.model.score_thresh = high_thresh
 
     # trigger update
-    boxes = m.predict_image(path=img)
+    boxes = pretrained_m.predict_image(path=img)
 
     assert all(boxes.score > high_thresh)
-    assert m.model.score_thresh == high_thresh
-    assert not m.model.score_thresh == original_score_thresh
+    assert pretrained_m.model.score_thresh == high_thresh
+    assert not pretrained_m.model.score_thresh == original_score_thresh
 
 
-def test_logged_metrics(m, tmp_path):
+def test_logged_metrics(tiny_retinanet, tmp_path):
     """Test that all expected metrics are logged during training."""
 
     # Create an empty frame using an existing test image
-    ground_df = pd.read_csv(get_data("example.csv"))
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+    ground_df = pd.read_csv(csv_file)
     empty_frame = ground_df.iloc[0:1].copy()
     empty_frame.loc[:, ["xmin", "ymin", "xmax", "ymax"]] = 0
     empty_frame.loc[:, "image_path"] = "OSBS_029.png"
     # Place empty frame first so it's processed in fast_dev_run mode
     validation_df = pd.concat([empty_frame, ground_df])
-    validation_df.to_csv(tmp_path / "validation.csv", index=False)
+    validation_csv = str(tmp_path / "validation.csv")
+    validation_df.to_csv(validation_csv, index=False)
 
-    m.config.validation.csv_file = tmp_path / "validation.csv"
-    m.create_trainer()
+    m = main.deepforest(
+        config_args={
+            "model": {"name": tiny_retinanet},
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path),
+            "train": {
+                "csv_file": csv_file,
+                "root_dir": root_dir,
+                "fast_dev_run": True,
+                "epochs": 2,
+            },
+            "validation": {
+                "csv_file": validation_csv,
+                "root_dir": root_dir,
+                "val_accuracy_interval": 1,
+            },
+        }
+    )
     m.trainer.fit(m)
 
     logged = m.trainer.logged_metrics
@@ -856,18 +845,31 @@ def test_logged_metrics(m, tmp_path):
         )
 
 
-def test_config_args(m):
+def test_config_args(m, tiny_detr, tmp_path):
     assert not m.config.num_classes == 2
 
     m = main.deepforest(
-        config_args={"num_classes": 2, "label_dict": {"Alive": 0, "Dead": 1}}
+        config_args={
+            "architecture": "automodel",
+            "model": {"name": tiny_detr},
+            "num_classes": 2,
+            "label_dict": {"Alive": 0, "Dead": 1},
+            "log_root": str(tmp_path / "m"),
+        },
     )
     assert m.config.num_classes == 2
 
     assert not m.config.train.epochs == 7
 
     # These can also be nested for train and val arguments
-    m2 = main.deepforest(config_args={"train": {"epochs": 7}})
+    m2 = main.deepforest(
+        config_args={
+            "architecture": "automodel",
+            "model": {"name": tiny_detr},
+            "train": {"epochs": 7},
+            "log_root": str(tmp_path / "m2"),
+        },
+    )
     assert m2.config.train.epochs == 7
 
 
@@ -944,7 +946,7 @@ def test_existing_predict_dataloader(m):
     len(batches[0]) == m.config.batch_size + 1
 
 
-# Test train with each scheduler
+# Test scheduler configuration directly without running a full training epoch
 @pytest.mark.parametrize(
     "scheduler,expected",
     [
@@ -955,7 +957,7 @@ def test_existing_predict_dataloader(m):
         ("reduceLROnPlateau", "ReduceLROnPlateau"),
     ],
 )
-def test_configure_optimizers(scheduler, expected, tmp_path):
+def test_configure_optimizers(scheduler, expected, tiny_detr, tmp_path):
     scheduler_config = {
         "type": scheduler,
         "params": {
@@ -980,6 +982,8 @@ def test_configure_optimizers(scheduler, expected, tmp_path):
     root_dir = os.path.dirname(annotations_file)
 
     config_args = {
+        "architecture": "automodel",
+        "model": {"name": tiny_detr},
         "train": {
             "lr": 0.01,
             "scheduler": scheduler_config,
@@ -994,24 +998,23 @@ def test_configure_optimizers(scheduler, expected, tmp_path):
     # Initialize the model with the config arguments
     m = main.deepforest(config_args=config_args)
 
-    # Create and run the trainer
-    m.create_trainer(limit_train_batches=1.0)
-    m.trainer.fit(m)
-
+    opt_config = m.configure_optimizers()
     # Assert the scheduler type
-    assert type(m.trainer.lr_scheduler_configs[0].scheduler).__name__ == expected, (
+    assert type(opt_config["lr_scheduler"]).__name__ == expected, (
         f"Scheduler type mismatch for {scheduler_config['type']}"
     )
 
 
 @pytest.mark.parametrize("scheduler", ["lambdaLR", "multiplicativeLR"])
-def test_lr_lambda_config_is_ignored(scheduler, tmp_path):
+def test_lr_lambda_config_is_ignored(scheduler, tiny_detr, tmp_path):
     # Security regression test: lr_lambda was previously passed to eval(), so a
     # config could execute arbitrary code. It is now ignored, but older configs and
     # checkpoints that include it must still load.
     def build_scheduler(lr_lambda):
         m = main.deepforest(
             config_args={
+                "architecture": "automodel",
+                "model": {"name": tiny_detr},
                 "train": {
                     "scheduler": {"type": scheduler, "params": {"lr_lambda": lr_lambda}}
                 },
@@ -1211,19 +1214,19 @@ def test_batch_prediction(m, path):
         assert "geometry" in image_pred.columns
 
 
-def test_batch_inference_consistency(m, path):
+def test_batch_inference_consistency(pretrained_m, path):
     ds = prediction.SingleImage(path=path, patch_overlap=0.1, patch_size=300)
     dl = DataLoader(ds, batch_size=4)
 
     batch_predictions = []
     for batch in dl:
-        batch_prediction = m.predict_batch(batch)
+        batch_prediction = pretrained_m.predict_batch(batch)
         batch_predictions.extend(batch_prediction)
 
     single_predictions = []
     for image in ds:
         image = np.rollaxis(image.numpy(), 0, 3) * 255.0
-        single_prediction = m.predict_image(image=image)
+        single_prediction = pretrained_m.predict_image(image=image)
         single_predictions.append(single_prediction)
 
     batch_df = pd.concat(batch_predictions, ignore_index=True)
@@ -1433,7 +1436,7 @@ def test_set_labels_invalid_length(
         m.set_labels(invalid_mapping)
 
 
-def test_predict_file_mixed_sizes(m, tmp_path):
+def test_predict_file_mixed_sizes(pretrained_m, tmp_path):
     """Mixed-size images should yield predictions in original image coordinates."""
     # Prepare two images at different sizes
     src_path = get_data("OSBS_029.tif")
@@ -1461,8 +1464,8 @@ def test_predict_file_mixed_sizes(m, tmp_path):
     df["geometry"] = [geometry.iloc[0] for _ in range(len(df))]
     df.to_csv(csv_path, index=False)
 
-    m.config.validation.size = 200
-    preds = m.predict_file(csv_file=csv_path, root_dir=str(tmp_path))
+    pretrained_m.config.validation.size = 200
+    preds = pretrained_m.predict_file(csv_file=csv_path, root_dir=str(tmp_path))
 
     assert (
         preds.ymax.max() > 200
@@ -1592,14 +1595,20 @@ def test_huggingface_model_loads_correct_label_dict():
     assert actual == expected, f"Expected {expected}, got {actual}"
 
 
-def test_existing_dataloader_end_to_end(tmp_path_factory):
+def test_existing_dataloader_end_to_end(tiny_detr, tmp_path):
     """Regression test for #1369 — verify training and validation
     complete one full pass when existing_train_dataloader and
     existing_val_dataloader are provided instead of csv_file."""
-    m = main.deepforest()
-    m.config.batch_size = 2
-    m.config.workers = 0
-    m.config.log_root = str(tmp_path_factory.mktemp("logs"))
+    m = main.deepforest(
+        config_args={
+            "architecture": "automodel",
+            "model": {"name": tiny_detr},
+            "score_thresh": 0.0,  # Keep low-confidence boxes from randomly initialized weights
+            "batch_size": 2,
+            "workers": 0,
+            "log_root": str(tmp_path),
+        }
+    )
 
     assert m.config.train.csv_file is None
     assert m.config.validation.csv_file is None
@@ -1632,10 +1641,16 @@ def test_existing_dataloader_end_to_end(tmp_path_factory):
     m.trainer.validate(m)
 
 
-def test_detections_per_img_and_topk_candidates_config():
+def test_detections_per_img_and_topk_candidates_config(tiny_retinanet, tmp_path):
     """Test that detections_per_img and topk_candidates can be configured
     and are passed through to the underlying model."""
-    m = main.deepforest()
+    # topk_candidates is a RetinaNet-specific attribute
+    m = main.deepforest(
+        config_args={
+            "model": {"name": tiny_retinanet},
+            "log_root": str(tmp_path),
+        }
+    )
 
     # Check default values
     assert m.config.detections_per_img == 300

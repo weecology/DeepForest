@@ -34,17 +34,22 @@ def predict(
     Returns:
         None
     """
-    m = deepforest(config=config)
-
-    # Suppress logging
-    m.create_trainer(logger=False)
-
     if input_path is None:
         if config.validation.csv_file is None:
             raise ValueError(
                 "No input file provided and config.validation.csv_file is not set"
             )
         input_path = config.validation.csv_file
+
+    if mode not in ("csv", "tile", "single"):
+        raise ValueError(f"Invalid prediction mode: {mode}. Pick one of single/tile/csv.")
+
+    m = deepforest(config=config)
+
+    # Suppress logging
+    m.create_trainer(logger=False)
+
+    if input_path == config.validation.csv_file:
         m.print(f"Using validation CSV from config: {input_path}")
 
     if input_path.endswith(".csv") and root_dir is None:

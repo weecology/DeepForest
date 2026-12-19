@@ -14,9 +14,11 @@ from deepforest import IoU, evaluate, get_data, main
 from deepforest.utilities import read_file
 
 
-def test_evaluate_image(m):
+def test_evaluate_image(pretrained_m):
     csv_file = get_data("OSBS_029.csv")
-    predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
+    predictions = pretrained_m.predict_file(
+        csv_file=csv_file, root_dir=os.path.dirname(csv_file)
+    )
     ground_truth = read_file(csv_file)
     predictions.label = 0  # Model outputs numeric class IDs
     # Use wrapper to handle label conversion (ground_truth has "Tree", predictions have 0)
@@ -40,9 +42,11 @@ def test_evaluate_image(m):
     assert result["class_recall"]["precision"].iloc[0] > 0.5
 
 
-def test_evaluate_boxes(m):
+def test_evaluate_boxes(pretrained_m):
     csv_file = get_data("OSBS_029.csv")
-    predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
+    predictions = pretrained_m.predict_file(
+        csv_file=csv_file, root_dir=os.path.dirname(csv_file)
+    )
     predictions.label = "Tree"
     ground_truth = read_file(csv_file)
     predictions = predictions.loc[range(10)]
@@ -84,16 +88,9 @@ def test_evaluate_boxes_save_images():
     results = evaluate.evaluate_geometry(predictions=predictions, ground_df=ground_truth)
 
 
-def test_evaluate_empty(m, tmp_path):
+def test_evaluate_empty(m):
     # Evaluate with an empty model which should return no predictions.
-    m = main.deepforest(
-        config_args={
-            "model": {"name": None},
-            "label_dict": {"Tree": 0},
-            "num_classes": 1,
-            "log_root": str(tmp_path),
-        }
-    )
+    m.config.score_thresh = 1.0
     csv_file = get_data("OSBS_029.csv")
     results = m.evaluate(csv_file, root_dir=os.path.dirname(csv_file))
 
@@ -251,10 +248,12 @@ def test_match_points_box():
         ),
     ],
 )
-def test_evaluate_boxes_as_geometry(m, geometry_type, ground_truth_file, thresholds):
+def test_evaluate_boxes_as_geometry(
+    pretrained_m, geometry_type, ground_truth_file, thresholds
+):
     """Predict boxes then convert to different geometry types and evaluate."""
     image_path = get_data("2019_BLAN_3_751000_4330000_image_crop.jpg")
-    predictions = m.predict_image(path=image_path)
+    predictions = pretrained_m.predict_image(path=image_path)
 
     # Coerce geometries to desired type
     if geometry_type == "point":
@@ -288,25 +287,25 @@ def test_evaluate_boxes_as_geometry(m, geometry_type, ground_truth_file, thresho
     assert results["class_recall"] is not None
 
 
-def test_validate_predictions_match_predict_file(m):
+def test_validate_predictions_match_predict_file(pretrained_m):
     """trainer.validate should populate predictions equivalent to main.predict_file."""
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
 
-    # Run validation to populate m.predictions
-    m.create_trainer()
-    m.trainer.validate(m)
+    # Run validation to populate pretrained_m.predictions
+    pretrained_m.create_trainer()
+    pretrained_m.trainer.validate(pretrained_m)
 
     # Concatenate predictions collected during validation
-    if len(m.predictions) > 0:
-        val_preds = pd.concat(m.predictions, ignore_index=True)
+    if len(pretrained_m.predictions) > 0:
+        val_preds = pd.concat(pretrained_m.predictions, ignore_index=True)
     else:
         val_preds = pd.DataFrame(
             columns=["image_path", "xmin", "ymin", "xmax", "ymax", "label"]
         )
 
     # Predict through inference path
-    infer_preds = m.predict_file(csv_file=csv_file, root_dir=root_dir)
+    infer_preds = pretrained_m.predict_file(csv_file=csv_file, root_dir=root_dir)
 
     assert infer_preds.empty == val_preds.empty
     assert infer_preds.shape == val_preds.shape
@@ -319,7 +318,7 @@ def test_validate_predictions_match_predict_file(m):
     assert infer_preds.iloc[0].label == val_preds.iloc[0].label
 
 
-def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
+def test_validate_predictions_match_predict_file_mixed_sizes(pretrained_m, tmp_path):
     """trainer.validate should populate predictions equivalent to main.predict_file for mixed-size images."""
     # Prepare two images at different sizes
     src_path = get_data("OSBS_029.tif")
@@ -354,18 +353,18 @@ def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
     df.to_csv(csv_path, index=False)
 
     # Configure validation to use the mixed-size images
-    m.config.validation.csv_file = csv_path
-    m.config.validation.root_dir = str(tmp_path)
+    pretrained_m.config.validation.csv_file = csv_path
+    pretrained_m.config.validation.root_dir = str(tmp_path)
     # Don't set validation.size to avoid resizing - use batch_size=1 to handle mixed sizes
-    m.config.batch_size = 1
+    pretrained_m.config.batch_size = 1
 
-    # Run validation to populate m.predictions
-    m.create_trainer()
-    m.trainer.validate(m)
+    # Run validation to populate pretrained_m.predictions
+    pretrained_m.create_trainer()
+    pretrained_m.trainer.validate(pretrained_m)
 
     # Concatenate predictions collected during validation
-    if len(m.predictions) > 0:
-        val_preds = pd.concat(m.predictions, ignore_index=True)
+    if len(pretrained_m.predictions) > 0:
+        val_preds = pd.concat(pretrained_m.predictions, ignore_index=True)
     else:
         val_preds = pd.DataFrame(
             columns=["image_path", "xmin", "ymin", "xmax", "ymax", "label"]
@@ -373,7 +372,7 @@ def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
 
     # Predict through inference path
     # Don't pass size to avoid resizing - coordinates should be in original image space
-    infer_preds = m.predict_file(csv_file=csv_path, root_dir=str(tmp_path))
+    infer_preds = pretrained_m.predict_file(csv_file=csv_path, root_dir=str(tmp_path))
 
     assert infer_preds.empty == val_preds.empty
     assert infer_preds.shape == val_preds.shape

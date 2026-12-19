@@ -193,12 +193,21 @@ class AutomodelWrapper(nn.Module):
         preds = self.net(**encoded_inputs)
 
         if targets is None or not self.training:
+            # post_process_object_detection requires one (H, W) size per image in the batch
+            if isinstance(images, list):
+                # List of individual images (possibly mixed sizes)
+                target_sizes = [i.shape[-2:] for i in images]
+            elif images.ndim == 4:
+                # Batched (B, C, H, W) tensor
+                target_sizes = [images.shape[-2:]] * images.shape[0]
+            else:
+                # Single unbatched image
+                target_sizes = [images.shape[-2:]]
+
             results = self.processor.post_process_object_detection(
                 preds,
                 threshold=self.config.score_thresh,
-                target_sizes=[i.shape[-2:] for i in images]
-                if isinstance(images, list)
-                else [images.shape[-2:]],
+                target_sizes=target_sizes,
                 **self.post_process_kwargs,
             )
 
