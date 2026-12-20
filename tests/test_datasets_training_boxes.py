@@ -370,3 +370,20 @@ def test_BoxDataset_with_projected_shapefile(tmp_path, raster_path):
     )
     assert torch.all(boxes[:, 2] > boxes[:, 0]), "xmax should be greater than xmin"
     assert torch.all(boxes[:, 3] > boxes[:, 1]), "ymax should be greater than ymin"
+
+
+def test_validate_coordinates_print(capsys):
+    """Test that validate_coordinates prints a notification only when enabled."""
+    csv_file = get_data("example.csv")
+    root_dir = os.path.dirname(csv_file)
+
+    BoxDataset(csv_file=csv_file, root_dir=root_dir, validate_coordinates=True)
+    captured_true = capsys.readouterr()
+    assert (
+        "Validating annotation coordinates. Set validate_coordinates=False in config to disable."
+        in captured_true.out
+    )
+
+    BoxDataset(csv_file=csv_file, root_dir=root_dir, validate_coordinates=False)
+    captured_false = capsys.readouterr()
+    assert "Validating annotation coordinates." not in captured_false.out
