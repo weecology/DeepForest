@@ -76,7 +76,7 @@ class TrainingDataset(Dataset):
         self._validate_labels()
         if validate_coordinates:
             print(
-                "Validating annotation coordinates." 
+                "Validating annotation coordinates."
                 "Set validate_coordinates=False in config to disable."
             )
             self._validate_coordinates()
