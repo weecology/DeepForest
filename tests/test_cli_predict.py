@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 from deepforest import get_data
-from deepforest.utilities import load_config
 from deepforest.scripts.predict import predict
+from deepforest.utilities import load_config
 
 SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 
@@ -38,6 +38,7 @@ def test_predict_single_image(predict_config, tmp_path):
     df = pd.read_csv(output_path)
     assert not df.empty
 
+
 def test_predict_tile_image(predict_config, tmp_path):
     # Test tiled prediction
     output_path = tmp_path / "predictions.csv"
@@ -45,7 +46,7 @@ def test_predict_tile_image(predict_config, tmp_path):
         predict_config,
         input_path=get_data("australia.tif"),
         output_path=str(output_path),
-        mode="tile"
+        mode="tile",
     )
 
     assert output_path.exists()
@@ -105,7 +106,12 @@ def test_predict_with_plot(predict_config, tmp_path, monkeypatch):
     monkeypatch.setattr("deepforest.scripts.predict.plot_results", mock_plot_results)
 
     output_path = tmp_path / "predictions.csv"
-    predict(predict_config, input_path=get_data("OSBS_029.png"), output_path=str(output_path), plot=True)
+    predict(
+        predict_config,
+        input_path=get_data("OSBS_029.png"),
+        output_path=str(output_path),
+        plot=True,
+    )
     assert output_path.exists()
     assert len(plot_called) == 1
 

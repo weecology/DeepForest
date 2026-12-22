@@ -6,8 +6,7 @@ import pytest
 import torch
 from PIL import Image
 
-from deepforest import get_data
-from deepforest import utilities
+from deepforest import get_data, utilities
 from deepforest.datasets.training import BoxDataset
 from deepforest.models import automodel
 
@@ -33,14 +32,16 @@ def coco_sample():
     target = {
         "labels": torch.zeros(0, dtype=torch.int64),
         "image_id": 4,
-        "annotations": [{
-            "id": 0,
-            "image_id": 4,
-            "category_id": 0,
-            "bbox": [0, 0, 10, 10],
-            "area": 10,
-            "iscrowd": 0,
-        }]
+        "annotations": [
+            {
+                "id": 0,
+                "image_id": 4,
+                "category_id": 0,
+                "bbox": [0, 0, 10, 10],
+                "area": 10,
+                "iscrowd": 0,
+            }
+        ],
     }
 
     targets = [target]
@@ -74,7 +75,9 @@ def test_boxes_in_output(config):
     include boxes, scores and labels. This model should have
     trained weights.
     """
-    detr_model = automodel.Model(config).create_model(config.model.name, revision=config.model.revision)
+    detr_model = automodel.Model(config).create_model(
+        config.model.name, revision=config.model.revision
+    )
     detr_model.eval()
 
     image_path = get_data("OSBS_029.png")
@@ -142,10 +145,12 @@ def test_prepare_targets_coco_format(config):
 
     target = {
         "labels": torch.tensor([0, 1]),
-        "boxes": torch.tensor([
-            [x1, y1, x1 + w1, y1 + h1],
-            [x2, y2, x2 + w2, y2 + h2],
-        ]),
+        "boxes": torch.tensor(
+            [
+                [x1, y1, x1 + w1, y1 + h1],
+                [x2, y2, x2 + w2, y2 + h2],
+            ]
+        ),
     }
 
     coco_targets = detr_model._prepare_targets([target])
@@ -178,6 +183,7 @@ def test_prepare_targets_coco_format(config):
 def test_unsupported_model_type_error(config, monkeypatch):
     """A checkpoint that transformers cannot load raises an error that
     suggests upgrading transformers."""
+
     def fail(*args, **kwargs):
         raise ValueError("unrecognized model type")
 

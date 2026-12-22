@@ -8,18 +8,19 @@ from deepforest import evaluate, get_data
 from deepforest.main import deepforest
 from deepforest.models.treeformer import TreeFormerModel
 
+
 @pytest.fixture()
 def point_model(tmp_path_factory):
     csv_file = get_data("2019_BLAN_3_751000_4330000_image_crop_keypoints.csv")
     root_dir = os.path.dirname(csv_file)
-    m = deepforest(config="point", config_args={"train":
-                                                   {"csv_file": csv_file,
-                                                    "root_dir": root_dir,
-                                                    "fast_dev_run": False},
-                                                   "validation":
-                                                   {"csv_file": csv_file,
-                                                    "root_dir": root_dir},
-                                                   "log_root": str(tmp_path_factory.mktemp("logs"))})
+    m = deepforest(
+        config="point",
+        config_args={
+            "train": {"csv_file": csv_file, "root_dir": root_dir, "fast_dev_run": False},
+            "validation": {"csv_file": csv_file, "root_dir": root_dir},
+            "log_root": str(tmp_path_factory.mktemp("logs")),
+        },
+    )
     return m
 
 
@@ -29,7 +30,14 @@ def test_point_prediction(point_model):
 
     assert isinstance(prediction, pd.DataFrame)
     assert not prediction.empty
-    assert set(prediction.columns) == {"x", "y", "label", "score", "image_path", "geometry"}
+    assert set(prediction.columns) == {
+        "x",
+        "y",
+        "label",
+        "score",
+        "image_path",
+        "geometry",
+    }
     assert (prediction["score"] >= 0).all() and (prediction["score"] <= 1).all()
     assert (prediction["label"] == "Tree").all()
 
@@ -58,10 +66,12 @@ def test_point_evaluation(point_model):
         f"point_precision {results['point_precision']:.2f} is below 0.5"
     )
 
+
 # Test train
 def test_train_single(point_model):
     point_model.create_trainer(limit_train_batches=1)
     point_model.trainer.fit(point_model)
+
 
 def test_eval_single(point_model):
     point_model.config.validation.val_accuracy_interval = 1
@@ -73,9 +83,16 @@ def test_eval_single(point_model):
     assert "val_mae" in metrics
     assert "point_precision" in metrics
     assert "point_recall" in metrics
-    assert metrics["val_mae"] <= 5.0, f"Expected val_mae to be <= 5.0, got {metrics['val_mae']:.2f}"
-    assert 0.3 <= metrics["point_precision"] <= 1.0, f"Expected point_precision to be in [0.3, 1.0], got {metrics['point_precision']:.2f}"
-    assert 0.3 <= metrics["point_recall"] <= 1.0, f"Expected point_recall to be in [0.3, 1.0], got {metrics['point_recall']:.2f}"
+    assert metrics["val_mae"] <= 5.0, (
+        f"Expected val_mae to be <= 5.0, got {metrics['val_mae']:.2f}"
+    )
+    assert 0.3 <= metrics["point_precision"] <= 1.0, (
+        f"Expected point_precision to be in [0.3, 1.0], got {metrics['point_precision']:.2f}"
+    )
+    assert 0.3 <= metrics["point_recall"] <= 1.0, (
+        f"Expected point_recall to be in [0.3, 1.0], got {metrics['point_recall']:.2f}"
+    )
+
 
 def test_treeformer_forward_pass_train():
     """Training forward pass returns the full loss dict; the loss is a scalar,

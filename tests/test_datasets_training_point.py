@@ -37,7 +37,10 @@ def box_root_dir():
 def test_point_dataset_centroid(point_csv, point_root_dir):
     """Basic construction, iteration, and output format."""
     ds = PointDataset(
-        csv_file=point_csv, root_dir=point_root_dir, label_dict={"Tree": 0}, output="centroid"
+        csv_file=point_csv,
+        root_dir=point_root_dir,
+        label_dict={"Tree": 0},
+        output="centroid",
     )
     raw = pd.read_csv(point_csv)
 
@@ -58,6 +61,7 @@ def test_point_dataset_centroid(point_csv, point_root_dir):
 
         assert targets["labels"].shape == (raw.shape[0],)
         assert targets["labels"].dtype == torch.int64
+
 
 def test_point_dataset_density(point_csv, point_root_dir):
     """Density output mode should return a class-first tensor."""
@@ -82,9 +86,7 @@ def test_point_dataset_density(point_csv, point_root_dir):
 
 def test_point_dataset_from_boxes(box_csv, box_root_dir):
     """When given bounding box geometry, annotations_for_path should extract centroids."""
-    ds = PointDataset(
-        csv_file=box_csv, root_dir=box_root_dir, label_dict={"Tree": 0}
-    )
+    ds = PointDataset(csv_file=box_csv, root_dir=box_root_dir, label_dict={"Tree": 0})
     raw = pd.read_csv(box_csv)
 
     _image, targets, _path = next(iter(ds))
@@ -106,10 +108,12 @@ def test_point_dataset_hflip(point_csv, point_root_dir):
     """Test that augmentation works by performing a horizontal flip augmentation,
     checking it correctly flips x coordinates and leaves y unchanged."""
     ds_orig = PointDataset(
-        csv_file=point_csv, root_dir=point_root_dir,
+        csv_file=point_csv,
+        root_dir=point_root_dir,
     )
     ds_flip = PointDataset(
-        csv_file=point_csv, root_dir=point_root_dir,
+        csv_file=point_csv,
+        root_dir=point_root_dir,
         augmentations=[{"HorizontalFlip": {"p": 1.0}}],
     )
 
@@ -121,7 +125,8 @@ def test_point_dataset_hflip(point_csv, point_root_dir):
     torch.testing.assert_close(
         targets_flip["points"][:, 0],
         W - targets_orig["points"][:, 0],
-        atol=1.0, rtol=0,
+        atol=1.0,
+        rtol=0,
     )
 
 
@@ -141,9 +146,7 @@ def test_point_dataset_validate_coordinates_oob(tmp_path, point_root_dir):
     df.to_csv(csv_path, index=False)
 
     with pytest.raises(ValueError, match="exceeds image dimensions"):
-        PointDataset(
-            csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0}
-        )
+        PointDataset(csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0})
 
 
 def test_point_dataset_validate_coordinates_negative(tmp_path, point_root_dir):
@@ -162,9 +165,7 @@ def test_point_dataset_validate_coordinates_negative(tmp_path, point_root_dir):
     df.to_csv(csv_path, index=False)
 
     with pytest.raises(ValueError, match="exceeds image dimensions"):
-        PointDataset(
-            csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0}
-        )
+        PointDataset(csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0})
 
 
 def test_point_dataset_validate_coordinates_disabled(tmp_path, point_root_dir):
@@ -184,9 +185,7 @@ def test_point_dataset_validate_coordinates_disabled(tmp_path, point_root_dir):
 
     # Should raise with default (validate_coordinates=True)
     with pytest.raises(ValueError, match="exceeds image dimensions"):
-        PointDataset(
-            csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0}
-        )
+        PointDataset(csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0})
 
     # Should NOT raise with validate_coordinates=False
     ds = PointDataset(
@@ -213,9 +212,7 @@ def test_point_dataset_empty_annotations(tmp_path, point_root_dir):
     )
     df.to_csv(csv_path, index=False)
 
-    ds = PointDataset(
-        csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0}
-    )
+    ds = PointDataset(csv_file=csv_path, root_dir=point_root_dir, label_dict={"Tree": 0})
     image, targets, path = ds[0]
     assert targets["points"].shape == (0, 2)
     assert targets["labels"].shape == (0,)
@@ -231,7 +228,9 @@ def test_point_dataset_filter_points():
     labels = torch.tensor([0, 0, 0, 0])
     image_shape = (3, 100, 100)  # H=100, W=100
 
-    filtered_points, filtered_labels = ds.filter_points(points, labels, width=100, height=100)
+    filtered_points, filtered_labels = ds.filter_points(
+        points, labels, width=100, height=100
+    )
 
     assert filtered_points.shape[0] == 2  # only (10,20) and (50,60) are in bounds
     assert filtered_labels.shape[0] == 2
@@ -270,7 +269,9 @@ def test_point_dataset_density_ignores_oob_points(point_csv, point_root_dir):
         output="density",
     )
 
-    points = torch.tensor([[-8.0, 40.0], [16.0, 16.0], [40.0, 160.0]], dtype=torch.float32)
+    points = torch.tensor(
+        [[-8.0, 40.0], [16.0, 16.0], [40.0, 160.0]], dtype=torch.float32
+    )
     labels = torch.tensor([0, 0, 0], dtype=torch.int64)
     density = ds.gaussian_density(points, labels, (3, 64, 64))
 

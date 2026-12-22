@@ -5,7 +5,9 @@ from deepforest.main import deepforest
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Distributed large-tile prediction driver")
+    parser = argparse.ArgumentParser(
+        description="Distributed large-tile prediction driver"
+    )
     parser.add_argument("--input-path", required=True)
     parser.add_argument("--output-path", required=True)
     parser.add_argument(

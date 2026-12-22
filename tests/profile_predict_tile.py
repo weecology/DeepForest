@@ -16,9 +16,21 @@ def get_memory_usage():
     process = psutil.Process(os.getpid())
     return process.memory_info().rss / 1024 / 1024  # Convert to MB
 
-def profile_predict_tile(model, paths, device, workers=0, patch_size=1500, patch_overlap=0.05, num_runs=2, dataloader_strategy="single"):
+
+def profile_predict_tile(
+    model,
+    paths,
+    device,
+    workers=0,
+    patch_size=1500,
+    patch_overlap=0.05,
+    num_runs=2,
+    dataloader_strategy="single",
+):
     """Profile predict_tile function for a given device and worker configuration"""
-    print(f"\nProfiling predict_tile on {device} with {workers} workers using {dataloader_strategy} strategy...")
+    print(
+        f"\nProfiling predict_tile on {device} with {workers} workers using {dataloader_strategy} strategy..."
+    )
 
     # Update worker configuration
     model.config["workers"] = workers
@@ -34,7 +46,7 @@ def profile_predict_tile(model, paths, device, workers=0, patch_size=1500, patch
                 paths=paths,
                 patch_size=patch_size,
                 patch_overlap=patch_overlap,
-                dataloader_strategy=dataloader_strategy
+                dataloader_strategy=dataloader_strategy,
             )
         else:
             for path in paths:
@@ -42,11 +54,11 @@ def profile_predict_tile(model, paths, device, workers=0, patch_size=1500, patch
                     path=path,
                     patch_size=patch_size,
                     patch_overlap=patch_overlap,
-                    dataloader_strategy=dataloader_strategy
+                    dataloader_strategy=dataloader_strategy,
                 )
         end_time = time.time()
         times.append(end_time - start_time)
-        print(f"Run {i+1}/{num_runs}: {times[-1]:.2f} seconds")
+        print(f"Run {i + 1}/{num_runs}: {times[-1]:.2f} seconds")
 
     # Clean up
     gc.collect()
@@ -60,6 +72,7 @@ def profile_predict_tile(model, paths, device, workers=0, patch_size=1500, patch
         "mean_time": np.mean(times),
         "std_time": np.std(times),
     }
+
 
 def run():
     # Initialize model
@@ -84,25 +97,31 @@ def run():
             if strategy == "single":
                 # Only run workers = 0 for single strategy
                 m.create_trainer()  # Recreate trainer for each configuration
-                result = profile_predict_tile(m, paths, device, workers=0, dataloader_strategy=strategy)
+                result = profile_predict_tile(
+                    m, paths, device, workers=0, dataloader_strategy=strategy
+                )
                 results.append(result)
             else:
                 for workers in worker_configs:
                     m.create_trainer()  # Recreate trainer for each configuration
-                    result = profile_predict_tile(m, paths, device, workers, dataloader_strategy=strategy)
+                    result = profile_predict_tile(
+                        m, paths, device, workers, dataloader_strategy=strategy
+                    )
                     results.append(result)
     # Create comparison table
     table_data = []
     headers = ["Device", "Workers", "Strategy", "Mean Time (s)", "Std Time (s)"]
 
     for result in results:
-        table_data.append([
-            result["device"],
-            result["workers"],
-            result["strategy"],
-            f"{result['mean_time']:.2f}",
-            f"{result['std_time']:.2f}",
-        ])
+        table_data.append(
+            [
+                result["device"],
+                result["workers"],
+                result["strategy"],
+                f"{result['mean_time']:.2f}",
+                f"{result['std_time']:.2f}",
+            ]
+        )
 
     # Print results
     print("\nProfiling Results Comparison:")
