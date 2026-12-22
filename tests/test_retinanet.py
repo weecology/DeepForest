@@ -3,6 +3,7 @@ import os
 
 import pytest
 import torch
+from torchvision.ops.misc import FrozenBatchNorm2d
 
 from deepforest.models import retinanet
 
@@ -110,3 +111,22 @@ def test_freeze_backbone(config, freeze_backbone):
     assert body_trainable != freeze_backbone
     assert all(p.requires_grad for p in model.backbone.fpn.parameters())
     assert all(p.requires_grad for p in model.head.parameters())
+
+
+def test_retinanet_uninitialized_backbone(tmp_path):
+    # Check uninitialized backbone matches COCO RetinaNet structure
+    model = retinanet.RetinaNetHub(num_classes=1, label_dict={"Tree": 0})
+    coco = retinanet.RetinaNetHub(
+        backbone_weights="COCO_V1", num_classes=1, label_dict={"Tree": 0}
+    )
+
+    assert isinstance(model.backbone.body.bn1, FrozenBatchNorm2d)
+    assert model.backbone.state_dict().keys() == coco.backbone.state_dict().keys()
+    assert not model.backbone.body.layer1[0].conv1.weight.requires_grad
+    assert model.backbone.body.layer2[0].conv1.weight.requires_grad
+
+    model.save_pretrained(tmp_path)
+    reloaded = retinanet.RetinaNetHub.from_pretrained(tmp_path, strict=True)
+    assert torch.equal(
+        model.backbone.body.conv1.weight, reloaded.backbone.body.conv1.weight
+    )

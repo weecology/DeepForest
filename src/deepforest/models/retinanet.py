@@ -4,13 +4,31 @@ from pathlib import Path
 import torch
 import torchvision
 from huggingface_hub import PyTorchModelHubMixin
+from torchvision.models.detection.backbone_utils import resnet_fpn_backbone
 from torchvision.models.detection.retinanet import AnchorGenerator, RetinaNet
+from torchvision.ops import misc as misc_nn_ops
+from torchvision.ops.feature_pyramid_network import LastLevelP6P7
 
 from deepforest.model import BaseModel
 
 
 class RetinaNetHub(RetinaNet, PyTorchModelHubMixin):
-    """RetinaNet extension that allows the use of the HF Hub API."""
+    """RetinaNet with a ResNet-50 FPN backbone and Hugging Face Hub support.
+
+    When creating a new detector, pass ``backbone_weights`` (for example,
+    ``"COCO_V1"``) to initialize the ResNet-50 + FPN backbone from torchvision
+    RetinaNet weights.
+
+    Args:
+        backbone_weights: Optional torchvision ``RetinaNet_ResNet50_FPN_Weights``
+            name or enum used to initialize the backbone (e.g. ``"COCO_V1"``).
+        num_classes: Number of detection classes.
+        nms_thresh: IoU threshold for non-maximum suppression.
+        score_thresh: Minimum score threshold for predicted boxes.
+        label_dict: Mapping from class name to integer class ID.
+        **kwargs: Additional keyword arguments passed to
+            ``torchvision.models.detection.RetinaNet``.
+    """
 
     task: str = "box"
 
@@ -26,9 +44,23 @@ class RetinaNetHub(RetinaNet, PyTorchModelHubMixin):
         if label_dict is not None:
             self._validate_labels(num_classes, label_dict)
 
-        backbone = torchvision.models.detection.retinanet_resnet50_fpn(
-            weights=backbone_weights
-        ).backbone
+        # The RetinaNet class requires us to provide a backbone model.
+        if backbone_weights is not None:
+            backbone = torchvision.models.detection.retinanet_resnet50_fpn(
+                weights=backbone_weights,
+                weights_backbone=None,
+            ).backbone
+        else:
+            # These settings are hard-coded
+            # by the design of RetinaNet-ResNet50.
+            backbone = resnet_fpn_backbone(
+                backbone_name="resnet50",
+                weights=None,
+                norm_layer=misc_nn_ops.FrozenBatchNorm2d,
+                trainable_layers=3,
+                returned_layers=[2, 3, 4],
+                extra_blocks=LastLevelP6P7(256, 256),
+            )
 
         super().__init__(
             backbone=backbone,
