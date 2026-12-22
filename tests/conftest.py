@@ -1,7 +1,5 @@
-# Fixtures model to only download model once
-# download latest release
+# Shared test fixtures for DeepForest
 import os
-import urllib
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -30,23 +28,13 @@ def test_output_dir(tmp_path_factory):
     return str(test_dir)
 
 
-@pytest.fixture(scope="session")
-def config(tmp_path_factory):
-    config = utilities.load_config()
-    config.train.fast_dev_run = True
-    config.batch_size = 1
-    config.log_root = str(tmp_path_factory.mktemp("logs"))
-    return config
-
-
-@pytest.fixture(scope="session")
-def download_release():
-    print("running fixtures")
-    try:
-        main.deepforest().load_model("weecology/deepforest-tree")
-    except urllib.error.URLError:
-        # Add a edge case in case no internet access.
-        pass
+@pytest.fixture()
+def config(tmp_path):
+    cfg = utilities.load_config()
+    cfg.train.fast_dev_run = True
+    cfg.batch_size = 1
+    cfg.log_root = str(tmp_path / "logs")
+    return cfg
 
 
 @pytest.fixture(scope="session")
@@ -79,14 +67,34 @@ def two_class_m(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def m(download_release, tmp_path_factory):
+def pretrained_tree_model():
+    """Load weecology/deepforest-tree weights once per test session."""
+    return main.deepforest().model
+
+
+@pytest.fixture()
+def m(pretrained_tree_model, tmp_path, monkeypatch):
+    """Pretrained tree model with a fresh config per test (weights are shared across the session).
+
+    Don't use this fixture in tests that modify weights (e.g. training or load_model);
+    use a fresh or lightweight model such as tiny_retinanet instead.
+    """
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
-    m = main.deepforest(
+    pretrained_tree_model.eval()
+    # Guard against unit tests which mutate thresholds, and reset here
+    monkeypatch.setattr(
+        pretrained_tree_model, "score_thresh", pretrained_tree_model.score_thresh
+    )
+    monkeypatch.setattr(
+        pretrained_tree_model, "nms_thresh", pretrained_tree_model.nms_thresh
+    )
+    return main.deepforest(
+        model=pretrained_tree_model,
         config_args={
             "batch_size": 2,
             "workers": 0,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path / "logs"),
             "train": {
                 "csv_file": csv_file,
                 "root_dir": root_dir,
@@ -100,20 +108,31 @@ def m(download_release, tmp_path_factory):
             },
         },
     )
-    m.load_model("weecology/deepforest-tree")
-    return m
 
 
 @pytest.fixture(scope="session")
-def m_point(download_release, tmp_path_factory):
+def pretrained_point_model():
+    """Load the pretrained point model weights once per test session."""
+    return main.deepforest(config="point").model
+
+
+@pytest.fixture()
+def m_point(pretrained_point_model, tmp_path):
+    """Pretrained point model with a fresh config per test (weights are shared across the session).
+
+    Don't use this fixture in tests that modify weights (e.g. training);
+    deepcopy pretrained_point_model instead.
+    """
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
+    pretrained_point_model.eval()
     return main.deepforest(
+        model=pretrained_point_model,
         config="point",
         config_args={
             "batch_size": 2,
             "workers": 0,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
+            "log_root": str(tmp_path / "logs"),
             "train": {
                 "csv_file": csv_file,
                 "root_dir": root_dir,

@@ -28,10 +28,6 @@ from deepforest.metrics import RecallPrecision
 from deepforest.utilities import format_geometry, read_file
 from deepforest.visualize import plot_results
 
-# Import release model from global script to avoid thrasing github during testing.
-# Just download once.
-from .conftest import download_release
-
 ALL_ARCHITECTURES = ["retinanet", "automodel"]
 
 
@@ -73,7 +69,6 @@ def m(tmp_path_factory):
     m.config.log_root = str(tmp_path_factory.mktemp("logs"))
 
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     return m
 
@@ -537,10 +532,8 @@ def test_predict_tile_empty(m_without_release, path):
 
 @pytest.mark.parametrize("dataloader_strategy", ["single", "window", "batch"])
 def test_predict_tile(m, path, dataloader_strategy):
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     if dataloader_strategy == "single":
         image_path = path
@@ -580,10 +573,8 @@ def test_predict_tile(m, path, dataloader_strategy):
 
 def test_predict_tile_projected(m, path):
     """project=True should return predictions projected into the raster's CRS."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     prediction = m.predict_tile(path=path, patch_size=300, patch_overlap=0, project=True)
 
@@ -601,10 +592,8 @@ def test_predict_tile_projected(m, path):
 
 def test_predict_tile_projected_requires_path(m):
     """project=True on an in-memory image array has no CRS to project into."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     image = np.array(Image.open(get_data("OSBS_029.png")))
     with pytest.raises(ValueError, match="project=True requires a file path"):
@@ -613,10 +602,8 @@ def test_predict_tile_projected_requires_path(m):
 
 def test_predict_tile_projected_requires_georeferenced_raster(m):
     """project=True on a raster without a CRS should fail informatively."""
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
 
     unprojected_path = get_data("OSBS_029.png")
     with pytest.raises(ValueError, match="no CRS"):
@@ -670,10 +657,8 @@ def test_predict_step_all_empty_returns_empty(m):
 def test_predict_tile_serial_single(m):
     path1 = get_data("OSBS_029.png")
     path2 = get_data("SOAP_031.png")
-    m.create_model()
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
     prediction = m.predict_tile(
         path=[path1, path2], patch_size=300, patch_overlap=0, dataloader_strategy="batch"
     )
@@ -703,7 +688,6 @@ def test_predict_tile_batch_uses_global_image_indices(m, tmp_path):
         paths.append(str(dest))
     m.config.train.fast_dev_run = False
     m.create_trainer()
-    m.load_model("weecology/deepforest-tree")
     prediction = m.predict_tile(
         path=paths,
         patch_size=300,
@@ -1059,7 +1043,9 @@ def test_predict_tile_with_crop_model(m, config):
     patch_overlap = 0.05
     iou_threshold = 0.15
     # Set up the crop model
-    crop_model = model.CropModel()
+    crop_model = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model.create_model(num_classes=2)
     crop_model.label_dict = {"Dead": 0, "Alive": 1}
     crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
@@ -1101,7 +1087,9 @@ def test_predict_tile_with_crop_model_empty(m_without_release):
     m = m_without_release
 
     # Set up the crop model
-    crop_model = model.CropModel()
+    crop_model = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model.create_model(num_classes=2)
     crop_model.label_dict = {"Dead": 0, "Alive": 1}
     crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
@@ -1128,11 +1116,11 @@ def test_predict_tile_with_multiple_crop_models(m, config):
     iou_threshold = 0.15
 
     # Create multiple crop models
-    cm1 = model.CropModel()
+    cm1 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
     cm1.create_model(num_classes=2)
     cm1.label_dict = {"Dead": 0, "Alive": 1}
     cm1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-    cm2 = model.CropModel()
+    cm2 = model.CropModel(config_args={"architecture": "resnet18", "resize": [32, 32]})
     cm2.create_model(num_classes=3)
     cm2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
     cm2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
@@ -1177,11 +1165,15 @@ def test_predict_tile_with_multiple_crop_models_empty(m_without_release):
     m = m_without_release
 
     # Create multiple crop models
-    crop_model_1 = model.CropModel()
+    crop_model_1 = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model_1.create_model(num_classes=2)
     crop_model_1.label_dict = {"Dead": 0, "Alive": 1}
     crop_model_1.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
-    crop_model_2 = model.CropModel()
+    crop_model_2 = model.CropModel(
+        config_args={"architecture": "resnet18", "resize": [32, 32]}
+    )
     crop_model_2.create_model(num_classes=3)
     crop_model_2.label_dict = {"Dead": 0, "Alive": 1, "Sapling": 2}
     crop_model_2.numeric_to_label_dict = {0: "Dead", 1: "Alive", 2: "Sapling"}
@@ -1608,7 +1600,6 @@ def test_existing_dataloader_end_to_end(tmp_path_factory):
     m.config.batch_size = 2
     m.config.workers = 0
     m.config.log_root = str(tmp_path_factory.mktemp("logs"))
-    m.load_model("weecology/deepforest-tree")
 
     assert m.config.train.csv_file is None
     assert m.config.validation.csv_file is None

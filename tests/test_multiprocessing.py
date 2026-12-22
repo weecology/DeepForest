@@ -32,6 +32,7 @@ def test_predict_tile_workers(m, num_workers):
     ],
 )
 def test_dataset_tile_workers_config(m, num_workers, dataset_class):
+    m.config.workers = num_workers
     csv_file = get_data("OSBS_029.csv")
     root_dir = os.path.dirname(csv_file)
 
@@ -53,6 +54,7 @@ def test_dataset_tile_workers_config(m, num_workers, dataset_class):
 
 
 def test_multi_process_dataloader_strategy_single(m):
+    m.config.workers = 2
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     image_path = os.path.join(root_dir, "OSBS_029.png")
 
@@ -66,6 +68,7 @@ def test_multi_process_dataloader_strategy_single(m):
 
 
 def test_multi_process_dataloader_strategy_batch(m):
+    m.config.workers = 2
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     image_path = os.path.join(root_dir, "OSBS_029.png")
 
@@ -79,6 +82,7 @@ def test_multi_process_dataloader_strategy_batch(m):
 
 
 def test_multi_process_dataloader_strategy_window(m):
+    m.config.workers = 2
     root_dir = os.path.dirname(get_data("OSBS_029.csv"))
     image_path = os.path.join(root_dir, "test_tiled.tif")
 

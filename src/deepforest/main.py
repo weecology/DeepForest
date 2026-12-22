@@ -76,6 +76,12 @@ class deepforest(pl.LightningModule):
 
         if self.model is None:
             self.create_model()
+        else:
+            if getattr(self.model, "num_classes", None) is not None:
+                self.config.num_classes = self.model.num_classes
+            label_dict = getattr(self.model, "label_dict", None) or self.config.label_dict
+            if label_dict is not None:
+                self.set_labels(label_dict)
 
         # Create a default trainer.
         self.create_trainer()

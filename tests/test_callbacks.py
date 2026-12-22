@@ -33,7 +33,7 @@ class MockTBLogger(MockCometLogger):
 
 
 @pytest.fixture(scope="module")
-def m(download_release, tmp_path_factory):
+def m(tmp_path_factory):
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
     model_obj = main.deepforest(
@@ -54,7 +54,6 @@ def m(download_release, tmp_path_factory):
             },
         }
     )
-    model_obj.load_model("weecology/deepforest-tree")
     return model_obj
 
 
@@ -220,7 +219,6 @@ def test_create_checkpoint(m, tmp_path):
         mode="max",
         every_n_epochs=1,
     )
-    m.load_model("weecology/deepforest-tree")
     m.create_trainer(callbacks=[checkpoint_callback], fast_dev_run=False)
     m.trainer.fit(m)
 
