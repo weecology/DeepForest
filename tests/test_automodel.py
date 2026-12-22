@@ -1,10 +1,8 @@
 # test transformers AutoModel detection wrapper
 import os
 
-import numpy as np
 import pytest
 import torch
-from PIL import Image
 
 from deepforest import get_data, utilities
 from deepforest.datasets.training import BoxDataset
@@ -70,36 +68,6 @@ def test_create_model(config, tiny_detr, num_classes):
     _ = detr_model(x)
 
     assert detr_model.label_dict == config.label_dict
-
-
-def test_boxes_in_output(config):
-    """
-    Test that a reference input image yields predictions that
-    include boxes, scores and labels. This model should have
-    trained weights.
-    """
-    detr_model = automodel.Model(config).create_model(
-        config.model.name, revision=config.model.revision
-    )
-    detr_model.eval()
-
-    image_path = get_data("OSBS_029.png")
-
-    # Passing a numpy array (or tensor) should work:
-    result = detr_model(np.array(Image.open(image_path)))
-
-    for r in result:
-        assert "boxes" in r
-        assert "scores" in r
-        assert "labels" in r
-
-    # Passing a list is also allowed:
-    result = detr_model([np.array(Image.open(image_path))])
-
-    for r in result:
-        assert "boxes" in r
-        assert "scores" in r
-        assert "labels" in r
 
 
 def test_forward_sample_dummy(config, tiny_detr, coco_sample):

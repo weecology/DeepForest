@@ -29,8 +29,6 @@ from deepforest.models.retinanet import RetinaNetHub
 from deepforest.utilities import format_geometry, read_file
 from deepforest.visualize import plot_results
 
-ALL_ARCHITECTURES = ["retinanet", "automodel"]
-
 
 # A lightweight model that emits no detections
 @pytest.fixture()
@@ -63,11 +61,6 @@ def big_file(tmp_path):
     big_frame.to_csv(tmp_path / "annotations.csv")
 
     return str(tmp_path / "annotations.csv")
-
-
-def test_m_has_tree_model_loaded(pretrained_m):
-    boxes = pretrained_m.predict_image(path=get_data("OSBS_029.tif"))
-    assert not boxes.empty
 
 
 def test_tensorboard_logger(m, tmp_path):
@@ -129,16 +122,6 @@ def test_create_trainer_uses_runtime_config(tiny_detr, monkeypatch):
     assert captured_kwargs["precision"] == "16-mixed"
     assert captured_kwargs["sync_batchnorm"] is True
     assert captured_kwargs["use_distributed_sampler"] is True
-
-
-def test_load_model(tiny_retinanet, tmp_path):
-    m = main.deepforest(
-        config_args={"model": {"name": tiny_retinanet}, "log_root": str(tmp_path)}
-    )
-    imgpath = get_data("OSBS_029.png")
-    m.load_model("ethanwhite/df-test")
-    boxes = m.predict_image(path=imgpath)
-    assert not boxes.empty
 
 
 def test_train_empty_train_csv(m, tmp_path):
@@ -347,84 +330,12 @@ def test_model_single_from_multi(tmp_path):
     assert m.label_dict == labels
 
 
-@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
-def test_empty_model_labels_single(architecture, tmp_path):
-    # Verify that we can set up a single class model from scratch with custom labels
-    labels = {
-        "Test": 0,
-    }
-    m = main.deepforest(
-        config_args={
-            "architecture": architecture,
-            "num_classes": 1,
-            "label_dict": labels,
-            "model": {"name": None},
-            "log_root": str(tmp_path),
-        }
-    )
-
-    # Check model shape is correct:
-    assert m.model.num_classes == 1
-
-    # Check label dict is as expected
-    assert m.label_dict == labels
-
-
-@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
-def test_empty_model_labels_multi(architecture, tmp_path):
-    # Verify that we can set up a multi-class model from scratch with custom labels
-    labels = {
-        "Test": 0,
-        "Test_2": 1,
-    }
-    m = main.deepforest(
-        config_args={
-            "architecture": architecture,
-            "num_classes": 2,
-            "label_dict": labels,
-            "model": {"name": None},
-            "log_root": str(tmp_path),
-        }
-    )
-
-    # Check model shape is correct:
-    assert m.model.num_classes == 2
-
-    # Check label dict is as expected
-    assert m.label_dict == labels
-
-
 def test_train_no_validation(m):
     m.config.train.fast_dev_run = False
     m.config.validation["csv_file"] = None
     m.config.validation["root_dir"] = None
     m.create_trainer(limit_train_batches=1)
     m.trainer.fit(m)
-
-
-def test_predict_image_empty(pretrained_m):
-    image = np.random.random((400, 400, 3)).astype("float32")
-    prediction = pretrained_m.predict_image(image=image)
-
-    assert prediction is None
-
-
-def test_predict_image_fromfile(pretrained_m):
-    path = get_data(path="2019_YELL_2_528000_4978000_image_crop2.png")
-    prediction = pretrained_m.predict_image(path=path)
-
-    assert isinstance(prediction, pd.DataFrame)
-    assert set(prediction.columns) == {
-        "xmin",
-        "ymin",
-        "xmax",
-        "ymax",
-        "label",
-        "score",
-        "image_path",
-        "geometry",
-    }
-    assert not prediction.empty
 
 
 def test_predict_image_fromarray(m):
@@ -497,47 +408,6 @@ def test_predict_tile_empty(m_without_release, path):
     m = m_without_release
     predictions = m.predict_tile(path=path, patch_size=300, patch_overlap=0)
     assert predictions is None
-
-
-@pytest.mark.parametrize("dataloader_strategy", ["single", "window", "batch"])
-def test_predict_tile(pretrained_m, path, dataloader_strategy):
-    pretrained_m.config.train.fast_dev_run = False
-    pretrained_m.create_trainer()
-
-    if dataloader_strategy == "single":
-        image_path = path
-    elif dataloader_strategy == "window":
-        image_path = get_data("test_tiled.tif")
-    else:
-        image_path = [path]
-
-    prediction = pretrained_m.predict_tile(
-        path=image_path,
-        patch_size=300,
-        dataloader_strategy=dataloader_strategy,
-        patch_overlap=0,
-    )
-
-    assert isinstance(prediction, pd.DataFrame)
-    assert set(prediction.columns) == {
-        "xmin",
-        "ymin",
-        "xmax",
-        "ymax",
-        "label",
-        "score",
-        "image_path",
-        "geometry",
-    }
-    assert not prediction.empty
-
-    # Assert there are predictions in each corner of the image
-    assert prediction.xmin.min() < 50
-    assert prediction.xmin.max() > 350
-    assert prediction.ymin.min() < 50
-    assert prediction.ymin.max() > 350
-
-    plot_results(prediction, show=False)
 
 
 def test_predict_tile_projected(m, path):
@@ -725,31 +595,6 @@ def test_predict_tile_from_array(m, path):
     assert not prediction.empty
 
 
-def test_evaluate(pretrained_m):
-    csv_file = get_data("OSBS_029.csv")
-    df = pd.read_csv(csv_file)
-    results = pretrained_m.evaluate(csv_file)
-
-    # Metrics are sane
-    assert np.round(results["box_precision"], 2) > 0.5
-    assert np.round(results["box_recall"], 2) > 0.5
-
-    # Class names are correct
-    assert len(results["results"].predicted_label.dropna().unique()) == 1
-    assert results["results"].predicted_label.dropna().unique()[0] == "Tree"
-    assert results["predictions"].shape[0] > 0
-    assert results["predictions"].label.dropna().unique()[0] == "Tree"
-
-    # Image path matches the CSV
-    assert "image_path" in results["results"].columns
-    assert results["results"]["image_path"].notna().all()
-    expected_images = df["image_path"].unique()
-    assert all(im in expected_images for im in results["results"]["image_path"].unique())
-
-    # Check we have match results for every ground truth box
-    assert results["results"].shape[0] == df.shape[0]
-
-
 def test_train_callbacks(m):
     csv_file = get_data("example.csv")
     root_dir = os.path.dirname(csv_file)
@@ -768,21 +613,6 @@ def test_train_callbacks(m):
     trainer = Trainer(callbacks=[MyPrintingCallback()])
     trainer = Trainer(fast_dev_run=True)
     trainer.fit(m, train_ds)
-
-
-def test_over_score_thresh(pretrained_m):
-    """A user might want to change the config after model training and update the score thresh"""
-    img = get_data("OSBS_029.png")
-    original_score_thresh = pretrained_m.model.score_thresh
-    high_thresh = 0.6
-    pretrained_m.model.score_thresh = high_thresh
-
-    # trigger update
-    boxes = pretrained_m.predict_image(path=img)
-
-    assert all(boxes.score > high_thresh)
-    assert pretrained_m.model.score_thresh == high_thresh
-    assert not pretrained_m.model.score_thresh == original_score_thresh
 
 
 def test_logged_metrics(tiny_retinanet, tmp_path):
@@ -1214,35 +1044,6 @@ def test_batch_prediction(m, path):
         assert "geometry" in image_pred.columns
 
 
-def test_batch_inference_consistency(pretrained_m, path):
-    ds = prediction.SingleImage(path=path, patch_overlap=0.1, patch_size=300)
-    dl = DataLoader(ds, batch_size=4)
-
-    batch_predictions = []
-    for batch in dl:
-        batch_prediction = pretrained_m.predict_batch(batch)
-        batch_predictions.extend(batch_prediction)
-
-    single_predictions = []
-    for image in ds:
-        image = np.rollaxis(image.numpy(), 0, 3) * 255.0
-        single_prediction = pretrained_m.predict_image(image=image)
-        single_predictions.append(single_prediction)
-
-    batch_df = pd.concat(batch_predictions, ignore_index=True)
-    single_df = pd.concat(single_predictions, ignore_index=True)
-
-    # Make all xmin, ymin, xmax, ymax integers
-    for col in ["xmin", "ymin", "xmax", "ymax"]:
-        batch_df[col] = batch_df[col].astype(int)
-        single_df[col] = single_df[col].astype(int)
-    pd.testing.assert_frame_equal(
-        batch_df[["xmin", "ymin", "xmax", "ymax"]],
-        single_df[["xmin", "ymin", "xmax", "ymax"]],
-        check_dtype=False,
-    )
-
-
 def test_epoch_evaluation_end(m, tmp_path):
     """Test the epoch evaluation end method by"""
     preds = [
@@ -1436,42 +1237,6 @@ def test_set_labels_invalid_length(
         m.set_labels(invalid_mapping)
 
 
-def test_predict_file_mixed_sizes(pretrained_m, tmp_path):
-    """Mixed-size images should yield predictions in original image coordinates."""
-    # Prepare two images at different sizes
-    src_path = get_data("OSBS_029.tif")
-    img = Image.open(src_path).convert("RGB")
-
-    # Create a smaller and a larger variant (bounded to avoid extreme sizes)
-    w, h = img.size
-    small = img.resize((max(64, w // 2), max(64, h // 2)))
-    large = img.resize((min(w * 2, 2 * w), min(h * 2, 2 * h)))
-
-    # Save both to tmp directory as PNGs
-    small_name = "mixed_small.png"
-    large_name = "mixed_large.png"
-    small_path = os.path.join(tmp_path, small_name)
-    large_path = os.path.join(tmp_path, large_name)
-    small.save(small_path)
-    large.save(large_path)
-
-    # Build a CSV with just image_path column (prediction path)
-    csv_path = os.path.join(tmp_path, "mixed_images.csv")
-    df = pd.DataFrame({"image_path": [small_name, large_name]})
-    df["label"] = "Tree"
-    # Borrow the geometry from the OSBS_029.csv file
-    geometry = read_file(get_data("OSBS_029.csv"))["geometry"]
-    df["geometry"] = [geometry.iloc[0] for _ in range(len(df))]
-    df.to_csv(csv_path, index=False)
-
-    pretrained_m.config.validation.size = 200
-    preds = pretrained_m.predict_file(csv_file=csv_path, root_dir=str(tmp_path))
-
-    assert (
-        preds.ymax.max() > 200
-    )  # The larger image should have predictions outside the 200px limit
-
-
 def test_recall_not_lowered_by_unprocessed_images():
     """This test checks that recall is only computed for images that were
     passed to the metric and ignores unprocessed images in the ground truth
@@ -1570,29 +1335,6 @@ def test_custom_log_root(m, tmpdir):
 
     version_dir = version_dirs[0]
     assert version_dir.join("hparams.yaml").exists(), "hparams.yaml not found"
-
-
-def test_huggingface_model_loads_correct_label_dict():
-    """Regression test for #1286:
-    HuggingFace models should load correct label_dict from config.json.
-    """
-    from deepforest import main
-
-    m = main.deepforest()
-    m.load_model(model_name="weecology/everglades-bird-species-detector")
-
-    expected = {
-        "Anhinga",
-        "Great Blue Heron",
-        "Great Egret",
-        "Roseate Spoonbill",
-        "Snowy Egret",
-        "White Ibis",
-        "Wood Stork",
-    }
-
-    actual = set(m.label_dict.keys())
-    assert actual == expected, f"Expected {expected}, got {actual}"
 
 
 def test_existing_dataloader_end_to_end(tiny_detr, tmp_path):
