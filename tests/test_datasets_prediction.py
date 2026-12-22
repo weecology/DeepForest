@@ -99,6 +99,22 @@ def test_FromCSVFile():
     assert len(ds) == 1
 
 
+def test_FromCSVFile_keeps_subdirectories(tmp_path):
+    """image_path keeps the subdirectory from the csv, so two images with the
+    same file name in different folders stay distinct (#1530)."""
+    image_paths = ["site1/plot.png", "site2/plot.png"]
+    for image_path in image_paths:
+        (tmp_path / image_path).parent.mkdir()
+        Image.open(get_data("OSBS_029.png")).save(tmp_path / image_path)
+    csv_file = tmp_path / "images.csv"
+    pd.DataFrame({"image_path": image_paths, "xmin": 0, "ymin": 0, "xmax": 10,
+                  "ymax": 10, "label": "Tree"}).to_csv(csv_file, index=False)
+
+    ds = FromCSVFile(csv_file=str(csv_file), root_dir=str(tmp_path))
+
+    assert [ds.get_metadata(i)["image_path"] for i in range(len(ds))] == image_paths
+
+
 def test_translate_predictions_boxes():
     predictions = pd.DataFrame(
         {
