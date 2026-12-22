@@ -174,6 +174,26 @@ from deepforest import model
 
 DeepForest logs the training loss, validation loss and class metrics (for multi-class models) during each epoch. To view the training curves, we *highly* recommend using a pytorch-lightning logger, this is the proper way of handling the many outputs during training. See [pytorch-lightning docs](https://lightning.ai/docs/pytorch/stable/extensions/logging.html) for all available loggers.
 
+For local training without Comet, TensorBoard is a good built-in option. It is included in the default DeepForest installation and lets you compare runs, inspect training and validation metrics, and view image predictions logged by `ImagesCallback`.
+
+```python
+from deepforest import main
+from pytorch_lightning.loggers import TensorBoardLogger
+
+m = main.deepforest()
+logger = TensorBoardLogger(save_dir="logdir/")
+m.create_trainer(logger=logger)
+m.trainer.fit(m)
+```
+
+Then launch TensorBoard to view the logs:
+
+```bash
+tensorboard --logdir logdir/
+```
+
+To use TensorBoard through the command line, pass `--tensorboard` to `deepforest train`; see [Training via command line](#training-via-command-line). You can also use any other supported pytorch-lightning logger, for example Comet ML for cloud tracking:
+
 ```python
 from deepforest import main
 
@@ -655,7 +675,7 @@ tree pretrain/late_meadowlark_5698
 
 For throwaway experiments, generated names are convenient, but for science results you might want to pick something more easily interpretable like `retinanet-my_dataset-fold-4`. In this case, a timestamp will be added in case you run the experiment multiple times.
 
-To view Tensorboard logs (`--tensorboard`), call `uv run tensorboard --logdir <log_root>`. Tensorboard is a little less polished than Comet, but it's completely free and supports all the basic functionality you need for tracking model training runs. DeepForest's image logger will push images to Tensorboard as well. You can pass _both_ flags and log to both Tensorboard and Comet simultaneously. One reason to do this is to [distribute your training logs on HuggingFace](https://huggingface.co/docs/hub/en/tensorboard#adding-your-tensorboard-traces).
+To view TensorBoard logs (`--tensorboard`), call `uv run tensorboard --logdir <log_root>/tensorboard`. Tensorboard is a little less polished than Comet, but it's completely free and supports all the basic functionality you need for tracking model training runs. DeepForest's image logger will push images to Tensorboard as well. You can pass _both_ flags and log to both Tensorboard and Comet simultaneously. One reason to do this is to [distribute your training logs on HuggingFace](https://huggingface.co/docs/hub/en/tensorboard#adding-your-tensorboard-traces).
 
 To check what configuration options are available, run:
 
