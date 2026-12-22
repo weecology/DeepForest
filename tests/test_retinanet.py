@@ -36,8 +36,10 @@ def test_create_model(config, num_classes):
     config.num_classes = num_classes
     config.label_dict = {f"{i}": i for i in range(num_classes)}
     retinanet_model = retinanet.Model(config).create_model()
+    retinanet_model.transform.min_size = (128,)
+    retinanet_model.transform.max_size = 256
     retinanet_model.eval()
-    x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
+    x = [torch.rand(3, 128, 160), torch.rand(3, 160, 128)]
     _ = retinanet_model(x)
 
 
@@ -46,6 +48,8 @@ def test_forward_empty(config):
     config.label_dict = {"Tree": 0}
     r = retinanet.Model(config)
     model = r.create_model()
+    model.transform.min_size = (128,)
+    model.transform.max_size = 256
     image, targets = _make_empty_sample()
     loss = model(image, targets)
     assert torch.equal(loss["bbox_regression"], torch.tensor(0.0))
@@ -57,23 +61,25 @@ def test_maintain_parameters(config):
     config.label_dict = {"Tree": 0}
     config.score_thresh = 0.4
     retinanet_model = retinanet.Model(config).create_model()
+    retinanet_model.transform.min_size = (128,)
+    retinanet_model.transform.max_size = 256
     assert retinanet_model.score_thresh == config.score_thresh
     retinanet_model.eval()
-    x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
+    x = [torch.rand(3, 128, 160), torch.rand(3, 160, 128)]
     _ = retinanet_model(x)
     assert retinanet_model.score_thresh == config.score_thresh
 
     retinanet_model.score_thresh = 0.9
     retinanet_model.eval()
-    x = [torch.rand(3, 300, 400), torch.rand(3, 500, 400)]
+    x = [torch.rand(3, 128, 160), torch.rand(3, 160, 128)]
     _ = retinanet_model(x)
     assert retinanet_model.score_thresh == 0.9
 
 
-def test_retinanet_override_class(tmpdir):
+def test_retinanet_override_class(tiny_retinanet, tmpdir):
     # Check we correctly override num_classes and label_dict
     model = retinanet.RetinaNetHub.from_pretrained(
-        "weecology/deepforest-tree", num_classes=2, label_dict={"Tree": 0, "Shrub": 1}
+        tiny_retinanet, num_classes=2, label_dict={"Tree": 0, "Shrub": 1}
     )
     assert model.label_dict == {"Tree": 0, "Shrub": 1}
     assert model.head.classification_head.num_classes == 2
@@ -85,11 +91,11 @@ def test_retinanet_override_class(tmpdir):
     assert model2.head.classification_head.num_classes == 2
 
 
-def test_retinanet_override_class_error():
+def test_retinanet_override_class_error(tiny_retinanet):
     # Mismatch between label_dict and class count
     with pytest.raises(ValueError):
         retinanet.RetinaNetHub.from_pretrained(
-            "weecology/deepforest-tree", num_classes=1, label_dict={"Tree": 0, "Shrub": 1}
+            tiny_retinanet, num_classes=1, label_dict={"Tree": 0, "Shrub": 1}
         )
 
 

@@ -32,13 +32,13 @@ def test_model_inference(overrides):
     run_inference(config)
 
 
-def test_score_threshold(m):
+def test_score_threshold(pretrained_m):
     img_path = get_data("OSBS_029.png")
-    m.model.score_thresh = 0
-    results_zero_conf = m.predict_image(path=img_path)
+    pretrained_m.model.score_thresh = 0
+    results_zero_conf = pretrained_m.predict_image(path=img_path)
 
-    m.model.score_thresh = 0.75
-    results_high_conf = m.predict_image(path=img_path)
+    pretrained_m.model.score_thresh = 0.75
+    results_high_conf = pretrained_m.predict_image(path=img_path)
 
     assert len(results_zero_conf) > 0
 
@@ -48,13 +48,13 @@ def test_score_threshold(m):
         assert len(results_high_conf) < len(results_zero_conf)
 
 
-def test_nms_threshold(m):
+def test_nms_threshold(pretrained_m):
     img_path = get_data("OSBS_029.png")
-    m.model.nms_thresh = 0
-    results_zero_nms_thresh = m.predict_image(path=img_path)
+    pretrained_m.model.nms_thresh = 0
+    results_zero_nms_thresh = pretrained_m.predict_image(path=img_path)
 
-    m.model.nms_thresh = 0.75
-    results_high_nms_thresh = m.predict_image(path=img_path)
+    pretrained_m.model.nms_thresh = 0.75
+    results_high_nms_thresh = pretrained_m.predict_image(path=img_path)
 
     assert len(results_high_nms_thresh) > 0, (
         "Model failed to produce any results with high NMS threshold"

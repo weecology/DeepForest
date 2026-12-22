@@ -6,7 +6,7 @@ import pytest
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers.logger import DummyLogger
 
-from deepforest import callbacks, get_data, main
+from deepforest import callbacks, get_data
 from deepforest.datasets.training import BoxDataset
 
 
@@ -32,31 +32,6 @@ class MockTBLogger(MockCometLogger):
         self._experiment = probe
 
 
-@pytest.fixture(scope="module")
-def m(tmp_path_factory):
-    csv_file = get_data("example.csv")
-    root_dir = os.path.dirname(csv_file)
-    model_obj = main.deepforest(
-        config_args={
-            "batch_size": 2,
-            "workers": 0,
-            "log_root": str(tmp_path_factory.mktemp("logs")),
-            "train": {
-                "csv_file": csv_file,
-                "root_dir": root_dir,
-                "fast_dev_run": True,
-                "epochs": 2,
-            },
-            "validation": {
-                "csv_file": csv_file,
-                "root_dir": root_dir,
-                "val_accuracy_interval": 1,
-            },
-        }
-    )
-    return model_obj
-
-
 def test_log_images_dummy_comet(m, tmp_path):
     """Test for Comet-style loggers with log_image method"""
     logger = MockCometLogger()
@@ -64,7 +39,14 @@ def test_log_images_dummy_comet(m, tmp_path):
         save_dir=tmp_path, every_n_epochs=1, prediction_samples=1, dataset_samples=1
     )
 
-    m.create_trainer(callbacks=[im_callback], logger=logger, fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        logger=logger,
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     # Expect 1 from each dataset, 1 from prediction
@@ -78,7 +60,14 @@ def test_log_images_dummy_tb(m, tmp_path):
         save_dir=tmp_path, every_n_epochs=1, prediction_samples=1, dataset_samples=1
     )
 
-    m.create_trainer(callbacks=[im_callback], logger=logger, fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        logger=logger,
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     # Expect 1 from each dataset, 1 from prediction
@@ -94,7 +83,14 @@ def test_log_images_dummy_both(m, tmp_path):
         save_dir=tmp_path, every_n_epochs=1, prediction_samples=1, dataset_samples=1
     )
 
-    m.create_trainer(callbacks=[im_callback], logger=loggers, fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        logger=loggers,
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     # Expect 1 from each dataset, 1 from prediction
@@ -107,7 +103,14 @@ def test_log_images_file(m, tmp_path):
         save_dir=tmp_path, every_n_epochs=1, prediction_samples=5
     )
 
-    m.create_trainer(callbacks=[im_callback], fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        fast_dev_run=False,
+        max_epochs=2,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     assert (tmp_path / "predictions").exists()
@@ -151,7 +154,13 @@ def test_log_images_no_pred(m, tmp_path):
         save_dir=tmp_path, prediction_samples=0, every_n_epochs=1
     )
 
-    m.create_trainer(callbacks=[im_callback], fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     assert not (tmp_path / "predictions").exists()
@@ -165,7 +174,13 @@ def test_log_images_no_dataset(m, tmp_path):
         save_dir=tmp_path, dataset_samples=0, every_n_epochs=1
     )
 
-    m.create_trainer(callbacks=[im_callback], fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     assert (tmp_path / "predictions").exists()
@@ -179,7 +194,13 @@ def test_log_images_random(m, tmp_path):
         save_dir=tmp_path, every_n_epochs=1, prediction_samples=1, select_random=True
     )
 
-    m.create_trainer(callbacks=[im_callback], fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[im_callback],
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     assert (tmp_path / "predictions").exists()
@@ -215,11 +236,17 @@ def test_create_checkpoint(m, tmp_path):
         filename="model",
         dirpath=tmp_path,
         save_top_k=1,
-        monitor="val_classification",
-        mode="max",
+        monitor="val_loss",
+        mode="min",
         every_n_epochs=1,
     )
-    m.create_trainer(callbacks=[checkpoint_callback], fast_dev_run=False)
+    m.create_trainer(
+        callbacks=[checkpoint_callback],
+        fast_dev_run=False,
+        limit_train_batches=1,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+    )
     m.trainer.fit(m)
 
     assert (tmp_path / "model.ckpt").exists()
