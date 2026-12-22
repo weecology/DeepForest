@@ -689,6 +689,45 @@ def test_read_coco_json(tmp_path):
         assert isinstance(geom, shapely.geometry.Polygon)
 
 
+@pytest.mark.parametrize(
+    "segmentation",
+    ["missing", None, []],
+    ids=["missing", "none", "empty"],
+)
+def test_read_coco_json_box_only(tmp_path, segmentation):
+    """Test reading COCO annotations without polygons falls back to bbox."""
+    ann = {
+        "image_id": 1,
+        "category_id": 0,
+        "bbox": [5, 6, 10, 20],
+        "area": 200,
+        "iscrowd": 0,
+    }
+    if segmentation != "missing":
+        ann["segmentation"] = segmentation
+
+    coco_data = {
+        "images": [{"id": 1, "file_name": "OSBS_029.png"}],
+        "categories": [{"id": 0, "name": "Tree"}],
+        "annotations": [ann],
+    }
+
+    json_path = tmp_path / "box_only.json"
+    with open(json_path, "w") as f:
+        json.dump(coco_data, f)
+
+    df = utilities.read_file(
+        str(json_path), root_dir=os.path.dirname(get_data("OSBS_029.png"))
+    )
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert row["xmin"] == 5
+    assert row["ymin"] == 6
+    assert row["xmax"] == 15
+    assert row["ymax"] == 26
+    assert row["geometry"].equals(shapely.box(5, 6, 15, 26))
+
+
 def test_format_geometry_box():
     """Test formatting box geometry from model predictions"""
     # Create a mock prediction with box coordinates
