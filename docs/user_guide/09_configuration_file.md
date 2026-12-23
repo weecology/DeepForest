@@ -186,13 +186,19 @@ Non-max suppression threshold. The higher scoring predicted box is kept when pre
 ### score_thresh
 
 Score threshold of predictions to keep. Predictions with less than this threshold are removed from output.
-The score threshold can be updated anytime by modifying the config. For example, if you want predictions with boxes greater than 0.3, update the config
+Set it when you create the model. For example, if you want predictions with scores greater than 0.3:
 
 ```python
-m.config.score_thresh = 0.3
+m = main.deepforest(config_args={"score_thresh": 0.3})
 ```
 
-This will be updated when you can predict_tile, predict_image, predict_file, or evaluate
+The threshold is passed to the model when it is created, so changing `m.config.score_thresh` afterwards is not supported and may have no effect. To compare several thresholds, predict once with a low threshold and filter the results:
+
+```python
+m = main.deepforest(config_args={"score_thresh": 0.1})
+results = m.predict_image(path=img_path)
+filtered = results[results.score >= 0.3]
+```
 
 ## Train
 
