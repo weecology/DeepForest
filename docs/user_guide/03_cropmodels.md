@@ -30,27 +30,34 @@ Consider a test file with tree boxes and an 'Alive/Dead' label that comes with a
 ```python
 
 import pandas as pd
-from deepforest import model
-from deepforest import main as m
-from deepforest.utilities import get_data
+from deepforest import get_data, main, model
 
 df = pd.read_csv(get_data("testfile_multi.csv"))
-crop_model = model.CropModel(num_classes=2)
-# Or set up the crop model or load weights model.CropModel.load_from_checkpoint(<path>)
+path = get_data("SOAP_061.png")
 
+# Set up an untrained crop model, or load a trained one with
+# model.CropModel.load_from_checkpoint(<path>)
+crop_model = model.CropModel()
+crop_model.create_model(num_classes=2)
+crop_model.label_dict = {"Alive": 0, "Dead": 1}
+crop_model.numeric_to_label_dict = {0: "Alive", 1: "Dead"}
+
+m = main.deepforest()
 m.create_trainer()
 result = m.predict_tile(path=path, crop_model=crop_model)
 ```
 
+`create_model` adds a classification head with random weights, so train the model before relying on its labels. `load_from_disk` and `load_from_checkpoint` set the two label dictionaries for you.
+
 ```python
-result.head()
+result[["label", "score", "cropmodel_label", "cropmodel_score"]].head()
 # Output:
-#    xmin   ymin   xmax  ...    image_path cropmodel_label  cropmodel_score
-# 0  273.0  230.0  313.0  ...  SOAP_061.png               1         0.519510
-# 1   47.0   82.0   81.0  ...  SOAP_061.png               1         0.506423
-# 2    0.0   72.0   34.0  ...  SOAP_061.png               1         0.505258
-# 3  341.0   40.0  374.0  ...  SOAP_061.png               1         0.517231
-# 4    0.0  183.0   26.0  ...  SOAP_061.png               1         0.513122
+#   label     score cropmodel_label  cropmodel_score
+# 0  Tree  0.879473            Dead         0.546660
+# 1  Tree  0.735771            Dead         0.576570
+# 2  Tree  0.732404            Dead         0.511293
+# 3  Tree  0.662593            Dead         0.537981
+# 4  Tree  0.660793            Dead         0.539800
 ```
 
 ## Multiple Crop Models
@@ -58,20 +65,23 @@ result.head()
 You can also pass multiple crop models to `predict_tile`. Each model's predictions and confidence scores will be stored in separate columns.
 
 ```python
-crop_model1 = model.CropModel(num_classes=2)
-crop_model2 = model.CropModel(num_classes=3)
-result = m.predict_tile(path=path, crop_model=[crop_model1, crop_model2])
+species_model = model.CropModel()
+species_model.create_model(num_classes=3)
+species_model.label_dict = {"Fir": 0, "Oak": 1, "Pine": 2}
+species_model.numeric_to_label_dict = {0: "Fir", 1: "Oak", 2: "Pine"}
+
+result = m.predict_tile(path=path, crop_model=[crop_model, species_model])
 ```
 
 ```python
-result.head()
+result.filter(like="cropmodel").head()
 # Output:
-#     xmin   ymin   xmax   ymax label     score    image_path  cropmodel_label_0  cropmodel_score_0  cropmodel_label_1  cropmodel_score_1
-# 0  273.0  230.0  313.0  275.0  Tree  0.882591  SOAP_061.png                   0           0.650223                  1           0.383726
-# 1   47.0   82.0   81.0  120.0  Tree  0.740889  SOAP_061.png                   0           0.621586                  1           0.376401
-# 2    0.0   72.0   34.0  116.0  Tree  0.735777  SOAP_061.png                   0           0.614928                  1           0.394649
-# 3  341.0   40.0  374.0   77.0  Tree  0.668367  SOAP_061.png                   0           0.598883                  1           0.386490
-# 4    0.0  183.0   26.0  235.0  Tree  0.664668  SOAP_061.png                   0           0.538162                  1           0.439823
+#   cropmodel_label_0  cropmodel_score_0 cropmodel_label_1  cropmodel_score_1
+# 0              Dead           0.546660               Fir           0.385356
+# 1              Dead           0.576570               Fir           0.362169
+# 2              Dead           0.511293               Fir           0.405570
+# 3              Dead           0.537981               Fir           0.370153
+# 4              Dead           0.539800               Fir           0.346021
 ```
 
 A `CropModel` is a PyTorch Lightning object and can also be used like any other model.
@@ -95,9 +105,13 @@ We can either classify crops in memory or save them to disk.
 
 import os
 
-boxes = df[['xmin', 'ymin', 'xmax', 'ymax']].values.tolist()
-image_path = os.path.join(os.path.dirname(get_data("SOAP_061.png")), df["image_path"].iloc[0])
-crop_model.write_crops(boxes=boxes, labels=df.label.values, image_path=image_path, savedir=tmpdir)
+crop_model.write_crops(
+    root_dir=os.path.dirname(get_data("SOAP_061.png")),
+    images=df["image_path"].tolist(),
+    boxes=df[["xmin", "ymin", "xmax", "ymax"]].values.tolist(),
+    labels=df["label"].tolist(),
+    savedir="crops",
+)
 ```
 
 This saves each crop in labeled folders (`Alive/Dead`).
@@ -112,24 +126,32 @@ from deepforest.model import CropModel
 
 crop_model.create_trainer(fast_dev_run=True)
 # Get the data stored from the write_crops step above.
-crop_model.load_from_disk(train_dir=tmpdir, val_dir=tmpdir)
+crop_model.load_from_disk(train_dir="crops", val_dir="crops")
 crop_model.trainer.fit(crop_model)
 crop_model.trainer.validate(crop_model)
 ```
 
 ### Sampler
 
-Many classification tasks have imbalanced data, meaning that one class appears many more times than others. This leads to the model often choosing this class, regardless of visual appearance. To reduce this effect, a weighted_sampler randomly chooses images to show in training weighted by their inverse frequency. This means that rarer crops are shown more often to offset the common classes. This leads to better performance for rare classes, but can reduce performance on common classes by a small amount. To active the sampler, set the config: cropmodel -> sampler -> 'weighted_random'.
+Many classification tasks have imbalanced data, meaning that one class appears many more times than others. This leads to the model often choosing this class, regardless of visual appearance. To reduce this effect, a weighted_sampler randomly chooses images to show in training weighted by their inverse frequency. This means that rarer crops are shown more often to offset the common classes. This leads to better performance for rare classes, but can reduce performance on common classes by a small amount. To activate the sampler, set `balance_classes: True` under `cropmodel` in the config.
 
 # Customizing
 
-The `CropModel` makes very few assumptions about the architecture and simply provides a container to make predictions at each detection. To specify a custom CropModel, use the `model` argument.
+The `CropModel` makes very few assumptions about the architecture and simply provides a container to make predictions at each detection. To use your own backbone, override `create_model`. The parent method sets up the metrics, and loading a checkpoint calls `create_model` again, so the backbone is rebuilt before the weights are loaded. Load its checkpoints with the same class: `ResNet101CropModel.load_from_checkpoint(<path>)`.
 
 ```python
+import torch
 from deepforest.model import CropModel
 from torchvision.models import resnet101
-backbone = resnet101(weights='DEFAULT')
-crop_model = CropModel(num_classes=2, model=backbone)
+
+class ResNet101CropModel(CropModel):
+    def create_model(self, num_classes, architecture=None):
+        super().create_model(num_classes, architecture)
+        self.model = resnet101(weights="DEFAULT")
+        self.model.fc = torch.nn.Linear(self.model.fc.in_features, num_classes)
+
+crop_model = ResNet101CropModel()
+crop_model.create_model(num_classes=2)
 ```
 
 ## Configuring Image Resize
@@ -176,27 +198,31 @@ To see the `torchvision` `transform.Compose` statement, you can overwrite this i
 
 from torchvision import transforms
 
-def custom_transform(self, augment):
+def custom_transform(augmentations):
     data_transforms = []
     data_transforms.append(transforms.ToTensor())
-    data_transforms.append(self.normalize)
-    # <add transforms here>
-    data_transforms.append(transforms.Resize([<new size>, <new size>]))
-    if augment:
+    data_transforms.append(crop_model.normalize())
+    # Add transforms here
+    data_transforms.append(transforms.Resize([300, 300]))
+    if augmentations:
         data_transforms.append(transforms.RandomHorizontalFlip(0.5))
     return transforms.Compose(data_transforms)
+
 crop_model.get_transform = custom_transform
 ```
 
-Or, when running from memory crops during prediction, you can pass the transform and augment flag to the `predict` methods.
+`predict_tile` does not call `get_transform`. It builds its transform from the `resize`, `resize_interpolation` and `normalize` settings in the `cropmodel` config, so change those to use the same preprocessing for training and prediction:
 
 ```python
-from deepforest import main as m
-
-m.predict_tile(..., crop_transform=custom_transform, augmentations=None)
+crop_model = CropModel(
+    config_args={
+        "resize": [300, 300],
+        "normalize": {"mean": [0.5, 0.5, 0.5], "std": [0.5, 0.5, 0.5]},
+    }
+)
 ```
 
-This allows full flexibility over the preprocessing steps. For further customization, you can subclass the `CropModel` object and change methods such as learning rate optimization, evaluation steps, and all other PyTorch Lightning hooks.
+For further customization, you can subclass the `CropModel` object and change methods such as learning rate optimization, evaluation steps, and all other PyTorch Lightning hooks.
 
 ```python
 class CustomCropModel(CropModel):
@@ -246,8 +272,8 @@ crop_dataloader = cropmodel.predict_dataloader(val_ds)
 
 # Run prediction
 trainer = Trainer(
-    gpus=1,
     accelerator="gpu",
+    devices=1,
     max_epochs=1,
     logger=False,
     enable_checkpointing=False
@@ -311,8 +337,9 @@ The CropModel uses a ResNet-50 backbone by default, but can be customized with a
 ### Training
 
 ```python
-# Initialize model
-crop_model = CropModel(num_classes=2)
+# Initialize model. load_from_disk creates the classification head,
+# with one class for each folder name in train_dir and val_dir.
+crop_model = CropModel()
 
 # Create trainer
 crop_model.create_trainer(
@@ -414,18 +441,7 @@ The confusion matrix is particularly useful for:
 
 ### Custom Model Architecture
 
-You can use any PyTorch model as the backbone:
-
-```python
-from torchvision.models import resnet101
-
-# Initialize with custom model
-backbone = resnet101(weights='DEFAULT')
-crop_model = CropModel(
-    num_classes=2,
-    model=backbone
-)
-```
+You can use any PyTorch classification model as the backbone by overriding `create_model`. See [Customizing](#customizing) for an example.
 
 ### Custom Training Loop
 
