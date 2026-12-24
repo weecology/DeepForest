@@ -309,6 +309,7 @@ def _predict_crop_model_(
     augmentations=None,
     model_index=0,
     is_single_model=False,
+    root_dir=None,
 ):
     """Predicts crop model on a raster file.
 
@@ -318,6 +319,8 @@ def _predict_crop_model_(
         results: The results dataframe to store the predicted labels and scores.
         path: The path to the raster file.
         is_single_model: Boolean flag to determine column naming.
+        root_dir: Directory that the image_path values are relative to.
+            Defaults to the directory of path.
 
     Returns:
         The updated results dataframe with predicted labels and scores.
@@ -350,7 +353,7 @@ def _predict_crop_model_(
     results = results.reset_index(drop=True)
     bounding_box_dataset = cropmodel.BoundingBoxDataset(
         results,
-        root_dir=os.path.dirname(path),
+        root_dir=os.path.dirname(path) if root_dir is None else root_dir,
         transform=transform,
         augmentations=augmentations,
         resize=resize,
@@ -441,6 +444,7 @@ def _crop_models_wrapper_(
                 transform=transform,
                 augmentations=augmentations,
                 is_single_model=is_single_model,
+                root_dir=results.root_dir,
             )
         crop_results.append(image_results)
 

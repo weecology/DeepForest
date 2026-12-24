@@ -214,7 +214,9 @@ class FromCSVFile(PredictionDataset):
         return image
 
     def get_image_basename(self, idx):
-        return os.path.basename(self.image_paths[idx])
+        # Keep the path as written in the csv file, relative to root_dir,
+        # so that images in subdirectories stay distinct and can be found again.
+        return self.image_names[idx]
 
     def get_crop_bounds(self, idx):
         return None
