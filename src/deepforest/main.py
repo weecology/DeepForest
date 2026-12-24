@@ -840,7 +840,12 @@ class deepforest(pl.LightningModule):
             )
             root_dir = None
 
-        if crop_model is not None:
+        if crop_model is not None and paths[0] is None:
+            # In-memory image: crop from the array, there is no file to read
+            cropmodel_results = predict._crop_models_wrapper_(
+                crop_model, self.trainer, mosaic_results, image=image
+            )
+        elif crop_model is not None:
             cropmodel_results = []
             for path in paths:
                 image_result = mosaic_results[

@@ -309,15 +309,17 @@ def _predict_crop_model_(
     augmentations=None,
     model_index=0,
     is_single_model=False,
+    image=None,
 ):
-    """Predicts crop model on a raster file.
+    """Predicts crop model on a raster file or an in-memory image.
 
     Args:
         crop_model: The crop model to be used for prediction.
         trainer: The PyTorch Lightning trainer object for prediction.
         results: The results dataframe to store the predicted labels and scores.
-        path: The path to the raster file.
+        path: The path to the raster file. Not used when image is given.
         is_single_model: Boolean flag to determine column naming.
+        image: Optional in-memory image array to crop from instead of path.
 
     Returns:
         The updated results dataframe with predicted labels and scores.
@@ -350,13 +352,14 @@ def _predict_crop_model_(
     results = results.reset_index(drop=True)
     bounding_box_dataset = cropmodel.BoundingBoxDataset(
         results,
-        root_dir=os.path.dirname(path),
+        root_dir=os.path.dirname(path) if path is not None else None,
         transform=transform,
         augmentations=augmentations,
         resize=resize,
         resize_interpolation=resize_interpolation,
         normalize=normalize,
         expand=expand,
+        image=image,
     )
 
     # With 2+ GPUs, each GPU only scores some of the rows (e.g. 2 labels for
@@ -417,20 +420,35 @@ def _predict_crop_model_(
 
 
 def _crop_models_wrapper_(
-    crop_models, trainer, results, transform=None, augmentations=None
+    crop_models, trainer, results, transform=None, augmentations=None, image=None
 ):
+    """Run one or more crop models on the boxes in results.
+
+    Crops are read from the files in results.image_path (relative to
+    results.root_dir), or from image when an in-memory array is given,
+    in which case all rows are treated as boxes on that one image.
+    """
     if crop_models is not None and not isinstance(crop_models, list):
         crop_models = [crop_models]
 
     if not crop_models:
         return results
 
+    if image is not None:
+        groups = [(results.copy(), None)]
+    else:
+        groups = [
+            (
+                results.loc[results.image_path == image_path].copy(),
+                os.path.join(results.root_dir, image_path),
+            )
+            for image_path in results.image_path.unique()
+        ]
+
     # One image per dataset. Several crop models add columns to those same rows.
     is_single_model = len(crop_models) == 1
     crop_results = []
-    for image_path in results.image_path.unique():
-        image_results = results.loc[results.image_path == image_path].copy()
-        path = os.path.join(results.root_dir, image_path)
+    for image_results, path in groups:
         for i, crop_model in enumerate(crop_models):
             image_results = _predict_crop_model_(
                 crop_model=crop_model,
@@ -441,6 +459,7 @@ def _crop_models_wrapper_(
                 transform=transform,
                 augmentations=augmentations,
                 is_single_model=is_single_model,
+                image=image,
             )
         crop_results.append(image_results)
 
