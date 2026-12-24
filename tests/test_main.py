@@ -475,10 +475,16 @@ def test_predict_big_file(m, big_file):
 
 def test_predict_small_file(m):
     csv_file = get_data("OSBS_029.csv")
-    df = m.predict_file(csv_file, root_dir=os.path.dirname(csv_file))
-    assert set(df.columns) == {
+    root_dir = os.path.dirname(csv_file)
+    csv_predictions = m.predict_file(csv_file, root_dir=root_dir)
+    dataframe_predictions = m.predict_file(
+        annotations=pd.read_csv(csv_file), root_dir=root_dir
+    )
+
+    assert set(csv_predictions.columns) == {
         'label', 'score', 'image_path', 'geometry', "xmin", "ymin", "xmax", "ymax"
     }
+    pd.testing.assert_frame_equal(csv_predictions, dataframe_predictions)
 
 @pytest.mark.parametrize("batch_size", [1, 2])
 def test_predict_dataloader(m, batch_size, path):
