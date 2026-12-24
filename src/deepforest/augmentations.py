@@ -166,7 +166,11 @@ _SUPPORTED_TRANSFORMS = {
         RandomPadTo,
         {"pad_range": (0, 10), "pad_mode": "constant", "pad_value": 0, "p": 0.5},
     ),
-    "PadIfNeeded": (K.PadTo, {"size": (800, 800)}),
+    # Only pad images smaller than size; leave larger images untouched (never crop).
+    "PadIfNeeded": (
+        K.PadTo,
+        {"size": (800, 800), "crop_if_exceeds": False},
+    ),
     "Rotate": (K.RandomRotation, {"degrees": 15, "p": 0.5}),
     "RandomBrightnessContrast": (
         K.ColorJiggle,

@@ -376,7 +376,7 @@ train:
   augmentations:
     - HorizontalFlip: {p: 0.5}
     - RandomResizedCrop: {size: [400, 400], scale: [0.5, 1.0], p: 0.3}
-    - PadIfNeeded: {size: [512, 512], p: 1.0}
+    - PadIfNeeded: {size: [512, 512]}
 ```
 
 Note that augmentations are provided as a list (prepended with a `-` in YAML). If you omit this, the parameter will be interpreted as a dictionary and the config parser may fail. If you provide only the augmentation name, default settings will be used. These have been chosen to reflect sensible parameters for different transformations, as it's quite easy to "over augment" which can make models harder to train. By default, if you enable augmentation and do not specify a transform explicitly, only `HorizontalFlip` will be used.
@@ -414,7 +414,7 @@ DeepForest supports the following augmentations optimized for object detection, 
 - **[Resize](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.LongestMaxSize)**: Resize images while maintaining aspect ratio
 - **[RandomCrop](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.RandomCrop)**: Extract random crops from images
 - **[RandomResizedCrop](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.RandomResizedCrop)**: Crop image at random location and resize while preserving bounding boxes
-- **[PadIfNeeded](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.PadTo)**: Pad images to minimum size
+- **[PadIfNeeded](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.PadTo)**: Pad images smaller than the target size; images already at or larger than the target size are left untouched and never cropped
 - **RandomPadTo**: add random padding to the image
 - **[Rotate](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.RandomRotation)**: Rotate images by small angles
 - **[RandomBrightnessContrast](https://kornia.readthedocs.io/en/latest/augmentation.module.html#kornia.augmentation.ColorJiggle)**: Adjust brightness and contrast
