@@ -1352,6 +1352,51 @@ def test_predict_file_mixed_sizes(m, tmp_path):
 
     assert preds.ymax.max() > 200  # The larger image should have predictions outside the 200px limit
 
+
+def _write_images_in_subdirectories(tmp_path, images):
+    """Copy each source image to tmp_path/<image_path> and write a csv listing them."""
+    for image_path, source in images.items():
+        (tmp_path / image_path).parent.mkdir(exist_ok=True)
+        shutil.copy(source, tmp_path / image_path)
+    csv_file = tmp_path / "images.csv"
+    pd.DataFrame({"image_path": list(images), "xmin": 0, "ymin": 0, "xmax": 10,
+                  "ymax": 10, "label": "Tree"}).to_csv(csv_file, index=False)
+    return str(csv_file)
+
+
+def test_predict_file_keeps_subdirectories(m, tmp_path):
+    """Two different images with the same file name in different subdirectories
+    keep their own image_path and their own boxes (#1530)."""
+    images = {"site1/plot.png": get_data("OSBS_029.png"),
+              "site2/plot.png": get_data("SOAP_061.png")}
+    csv_file = _write_images_in_subdirectories(tmp_path, images)
+    m.config.train.fast_dev_run = False
+    m.create_trainer()
+
+    preds = m.predict_file(csv_file=csv_file, root_dir=str(tmp_path))
+
+    assert sorted(preds.image_path.unique()) == sorted(images)
+    for image_path in images:
+        expected = m.predict_image(path=str(tmp_path / image_path))
+        assert (preds.image_path == image_path).sum() == len(expected)
+
+
+def test_predict_file_with_crop_model_in_subdirectory(m, tmp_path, crop_model):
+    """crop_model finds an image that is in a subdirectory of root_dir (#1530)."""
+    csv_file = _write_images_in_subdirectories(
+        tmp_path, {"site1/plot.png": get_data("OSBS_029.png")})
+    crop_model.label_dict = {"Dead": 0, "Alive": 1}
+    crop_model.numeric_to_label_dict = {0: "Dead", 1: "Alive"}
+    m.config.train.fast_dev_run = False
+    m.create_trainer()
+
+    preds = m.predict_file(csv_file=csv_file, root_dir=str(tmp_path),
+                           crop_model=crop_model)
+
+    assert not preds.empty
+    assert set(preds.image_path) == {"site1/plot.png"}
+    assert preds.cropmodel_label.isin(["Dead", "Alive"]).all()
+
 def test_recall_not_lowered_by_unprocessed_images():
     """This test checks that recall is only computed for images that were
     passed to the metric and ignores unprocessed images in the ground truth
