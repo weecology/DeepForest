@@ -94,9 +94,12 @@ def test_MultiImage():
     assert ds[0][0].shape == (3, 300, 300)
 
 def test_FromCSVFile():
-    ds = FromCSVFile(csv_file=get_data("example.csv"),
-                     root_dir=os.path.dirname(get_data("example.csv")))
-    assert len(ds) == 1
+    csv_path = get_data("example.csv")
+    root_path = os.path.dirname(csv_path)
+    from_csv = FromCSVFile(csv_file=csv_path, root_dir=root_path)
+    from_dataframe = FromCSVFile(csv_file=pd.read_csv(csv_path), root_dir=root_path)
+    assert len(from_csv) == len(from_dataframe) == 1
+    assert from_csv.image_paths == from_dataframe.image_paths
 
 
 def test_translate_predictions_boxes():

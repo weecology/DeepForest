@@ -22,6 +22,8 @@ from deepforest.metrics import RecallPrecision
 
 Image.MAX_IMAGE_PIXELS = None
 
+_MISSING_ROOT_DIR = object()
+
 
 class deepforest(pl.LightningModule):
     """DeepForest model for tree crown detection in RGB images.
@@ -650,26 +652,42 @@ class deepforest(pl.LightningModule):
 
     def predict_file(
         self,
-        csv_file,
-        root_dir,
+        annotations=None,
+        root_dir=_MISSING_ROOT_DIR,
         crop_model=None,
+        *,
+        csv_file=None,
     ):
         """Create a dataset and predict entire annotation file CSV file format
-        is .csv file with the columns "image_path", "xmin","ymin","xmax","ymax"
-        for the image name and bounding box position. Image_path is the
-        relative filename, not absolute path, which is in the root_dir
-        directory. One bounding box per line.
+        is .csv file or a pandas dataframe with the columns "label",
+        "image_path", "xmin","ymin","xmax","ymax" for the image name and
+        bounding box position. Image_path is the relative filename, not
+        absolute path, which is in the root_dir directory. One bounding box per
+        line.
 
         Args:
-            csv_file: path to csv file
-            root_dir: directory of images. If none, uses "image_dir" in config
-            crop_model: a deepforest.model.CropModel object to predict on crops
-            size: the size of the image to resize to. Optional, if not provided, the image is not resized.
+            annotations: Path to an annotation CSV or a pandas DataFrame.
+            csv_file: Deprecated alias for annotations. Pass only one of the two.
+            root_dir: Directory containing the images. Required for both input formats.
+            crop_model: a deepforest.model.CropModel object to predict on crops.
         Returns:
-            df: pandas dataframe with bounding boxes, label and scores for each image in the csv file
+            df: pandas dataframe with bounding boxes, label and scores for each image listed in annotation
         """
+        if root_dir is _MISSING_ROOT_DIR:
+            raise TypeError("predict_file() missing required argument: 'root_dir'")
+        if annotations is not None and csv_file is not None:
+            raise TypeError("Pass either 'annotations' or 'csv_file', not both.")
+        if csv_file is not None:
+            warnings.warn(
+                "'csv_file' is deprecated. Use 'annotations' instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            annotations = csv_file
+        if annotations is None:
+            raise ValueError("Provide 'annotations' or 'csv_file'.")
         ds = prediction.FromCSVFile(
-            csv_file=csv_file, root_dir=root_dir, return_metadata=True
+            csv_file=annotations, root_dir=root_dir, return_metadata=True
         )
         dataloader = self.predict_dataloader(ds, batch_size=self.config.batch_size)
         results = predict._dataloader_wrapper_(
@@ -679,7 +697,6 @@ class deepforest(pl.LightningModule):
             crop_model=crop_model,
             root_dir=root_dir,
         )
-
         if not results.empty:
             results = utilities.read_file(results, root_dir)
 
