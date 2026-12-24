@@ -659,10 +659,11 @@ class deepforest(pl.LightningModule):
         csv_file=None,
     ):
         """Create a dataset and predict entire annotation file CSV file format
-        is .csv file or a pandas dataframe with the columns "label", "image_path", "xmin","ymin","xmax","ymax"
-        for the image name and bounding box position. Image_path is the
-        relative filename, not absolute path, which is in the root_dir
-        directory. One bounding box per line.
+        is .csv file or a pandas dataframe with the columns "label",
+        "image_path", "xmin","ymin","xmax","ymax" for the image name and
+        bounding box position. Image_path is the relative filename, not
+        absolute path, which is in the root_dir directory. One bounding box per
+        line.
 
         Args:
             annotations: Path to an annotation CSV or a pandas DataFrame.

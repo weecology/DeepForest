@@ -192,8 +192,8 @@ class SingleImage(PredictionDataset):
 
 
 class FromCSVFile(PredictionDataset):
-    """Take in a csv file or a dataframe with image paths and preprocess and batch
-    together."""
+    """Take in a csv file or a dataframe with image paths and preprocess and
+    batch together."""
 
     def __init__(
         self,
