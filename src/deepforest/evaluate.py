@@ -238,6 +238,8 @@ def evaluate_geometry(
     elif not isinstance(predictions, gpd.GeoDataFrame):
         predictions = __pandas_to_geodataframe__(predictions)
 
+    all_ground_images = set(ground_df["image_path"].unique())
+
     # Remove empty ground truth boxes
     if geometry_type == "box":
         ground_df = ground_df[
@@ -313,6 +315,12 @@ def evaluate_geometry(
         per_image_recalls.append(recall)
         per_image_precisions.append(precision)
         results.append(result)
+
+    # Predictions on empty ground-truth frames are all false positives (precision = 0)
+    empty_ground_images = all_ground_images - set(ground_df["image_path"].unique())
+    for image_path in empty_ground_images:
+        if image_path in predictions_by_image:
+            per_image_precisions.append(0.0)
 
     # Concatenate results
     if results:
