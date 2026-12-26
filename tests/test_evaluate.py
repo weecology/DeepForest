@@ -394,3 +394,67 @@ def test_validate_predictions_match_predict_file_mixed_sizes(m, tmp_path):
         assert infer_preds_sorted.iloc[0].xmax == val_preds_sorted.iloc[0].xmax
         assert infer_preds_sorted.iloc[0].ymax == val_preds_sorted.iloc[0].ymax
         assert infer_preds_sorted.iloc[0].label == val_preds_sorted.iloc[0].label
+
+
+def test_evaluate_boxes_counts_false_positives_on_empty_frames():
+    """False positives on empty ground-truth frames must count as precision=0."""
+    gt = pd.DataFrame({
+        "image_path": ["img1.png", "img2.png", "img3.png"],
+        "xmin": [0, 0, 0],
+        "ymin": [0, 0, 0],
+        "xmax": [10, 0, 0],
+        "ymax": [10, 0, 0],
+        "label": ["Tree", "Tree", "Tree"],
+    })
+    preds = pd.DataFrame({
+        "image_path": ["img1.png", "img2.png"],
+        "xmin": [0, 5],
+        "ymin": [0, 5],
+        "xmax": [10, 15],
+        "ymax": [10, 15],
+        "label": ["Tree", "Tree"],
+        "score": [0.9, 0.9],
+    })
+    res = evaluate.evaluate_boxes(preds, gt)
+    # img1: precision=1.0, img2 (empty with FP): precision=0.0, img3 (empty, no pred): ignored
+    assert res["box_precision"] == pytest.approx(0.5)
+    assert res["box_recall"] == pytest.approx(1.0)
+
+
+def test_evaluate_points_counts_false_positives_on_empty_frames():
+    """Point evaluation must count false positives on empty frames as precision=0."""
+    gt = pd.DataFrame({
+        "image_path": ["img1.png", "img2.png"],
+        "x": [5, 0],
+        "y": [5, 0],
+        "label": ["Tree", "Tree"],
+    })
+    preds = pd.DataFrame({
+        "image_path": ["img1.png", "img2.png"],
+        "x": [5, 10],
+        "y": [5, 10],
+        "label": ["Tree", "Tree"],
+        "score": [0.9, 0.9],
+    })
+    res = evaluate.evaluate_geometry(preds, gt, geometry_type="point")
+    assert res["point_precision"] == pytest.approx(0.5)
+    assert res["point_recall"] == pytest.approx(1.0)
+
+
+def test_evaluate_polygons_counts_false_positives_on_empty_frames():
+    """Polygon evaluation must count false positives on empty frames as precision=0."""
+    import geopandas as gpd
+    from shapely.geometry import Polygon
+
+    sq = Polygon([(0, 0), (10, 0), (10, 10), (0, 10)])
+    gt = gpd.GeoDataFrame(
+        {"image_path": ["img1.png", "img2.png"], "label": ["Tree", "Tree"]},
+        geometry=[sq, Polygon()],
+    )
+    preds = gpd.GeoDataFrame(
+        {"image_path": ["img1.png", "img2.png"], "label": ["Tree", "Tree"], "score": [0.9, 0.9]},
+        geometry=[sq, sq],
+    )
+    res = evaluate.evaluate_geometry(preds, gt, geometry_type="polygon")
+    assert res["polygon_precision"] == pytest.approx(0.5)
+    assert res["polygon_recall"] == pytest.approx(1.0)
