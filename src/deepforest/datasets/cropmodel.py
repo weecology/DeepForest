@@ -105,10 +105,25 @@ class BoundingBoxDataset(Dataset):
             "There should be only one unique image for this class object"
         )
 
-        # Open the image using rasterio
-        self.src = rio.open(os.path.join(root_dir, unique_image[0]))
-        self._image_width = self.src.width
-        self._image_height = self.src.height
+        self.image_path = os.path.join(root_dir, unique_image[0])
+        with rio.open(self.image_path) as src:
+            self._image_width = src.width
+            self._image_height = src.height
+
+        self._src = None
+        self._src_pid = None
+
+    @property
+    def src(self):
+        """Rasterio handle for the image, opened once per process.
+
+        GDAL handles cannot be shared between processes, so each
+        DataLoader worker must open its own.
+        """
+        if self._src is None or self._src_pid != os.getpid():
+            self._src = rio.open(self.image_path)
+            self._src_pid = os.getpid()
+        return self._src
 
     def __len__(self):
         """Return number of samples."""
