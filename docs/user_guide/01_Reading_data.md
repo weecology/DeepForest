@@ -7,7 +7,11 @@ The DeepForest data model has four components:
 1. Annotations are stored as dataframes. Each row is an annotation with a single geometry and label. Each annotation dataframe must contain a 'image_path', which is the basename, not full path to the image, and a 'label' column.
 2. Annotation geometry is stored as a shapely object, allowing the easy movement among Point, Polygon and Box representations.
 3. Annotations are expressed in image coordinates, not geographic coordinates. There are utilities to convert geospatial data (.shp, .gpkg) to DeepForest data formats.
-4. A root_dir attribute that specifies where the images are stored. A Dee
+4. A root_dir attribute that specifies where the images are stored.
+
+```{note}
+Every image must have a unique file name. Using the same file name in different folders is not supported: `site1/plot.png` and `site2/plot.png` are treated as the same image during prediction, because DeepForest uses only the file name and not the folder. Putting images in separate folders is fine, as long as every file name is different, for example `site1/site1_plot.png` and `site2/site2_plot.png`.
+```
 
 ## The read_file function
 DeepForest has collated many use cases into a single `read_file` function that will read many common data formats, both projected and unprojected, and create a dataframe ready for DeepForest functions that fits the DeepForest data model.
