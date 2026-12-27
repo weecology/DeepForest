@@ -4,12 +4,12 @@ import pytest
 
 from deepforest.main import deepforest
 
-MODEL_NAMES = [
-    "weecology/deepforest-bird",
-    "weecology/everglades-bird-species-detector",
-    "weecology/deepforest-tree",
-    "weecology/deepforest-livestock",
-    "weecology/everglades-nest-detection",
+MODELS = [
+    ("weecology/deepforest-bird", "retinanet_dinov3"),
+    ("weecology/everglades-bird-species-detector", "retinanet"),
+    ("weecology/deepforest-tree", "retinanet"),
+    ("weecology/deepforest-livestock", "retinanet"),
+    ("weecology/everglades-nest-detection", "retinanet"),
 ]
 
 WHITE_IMAGE_SIZE = (2048, 2048, 3)
@@ -19,9 +19,11 @@ SCORE_THRESH = 0.3
 IOU_THRESH = 0.0
 
 
-@pytest.mark.parametrize("model_name", MODEL_NAMES)
-def test_white_image_no_predictions(model_name, tmp_path):
-    model = deepforest(config_args={"log_root": str(tmp_path)})
+@pytest.mark.parametrize("model_name,architecture", MODELS)
+def test_white_image_no_predictions(model_name, architecture, tmp_path):
+    model = deepforest(
+        config_args={"architecture": architecture, "log_root": str(tmp_path)}
+    )
     model.load_model(model_name=model_name)
     model.config.score_thresh = SCORE_THRESH
     if hasattr(model, "model") and hasattr(model.model, "score_thresh"):
