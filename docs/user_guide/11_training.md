@@ -469,7 +469,7 @@ import kornia.augmentation as K
 from kornia.constants import DataKey
 from deepforest import main
 
-data_keys=[DataKey.IMAGE, DataKey.BBOX_XYXY]
+data_keys=[DataKey.IMAGE, DataKey.BBOX_XYXY_EDGE]
 
 # Set up your transform pipeline:
 transform = K.AugmentationSequential(K.RandomRGBShift(), data_keys=data_keys)

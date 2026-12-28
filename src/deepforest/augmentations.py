@@ -218,7 +218,7 @@ def get_transform(
             - dict: Dict with names as keys and params as values
             - None: No augmentations
         data_keys: Kornia DataKey list describing the inputs.
-            Defaults to [DataKey.IMAGE, DataKey.BBOX_XYXY].
+            Defaults to [DataKey.IMAGE, DataKey.BBOX_XYXY_EDGE].
 
     Returns:
         Kornia AugmentationSequential
@@ -240,7 +240,7 @@ def get_transform(
         ...                          })
     """
     if data_keys is None:
-        data_keys = [DataKey.IMAGE, DataKey.BBOX_XYXY]
+        data_keys = [DataKey.IMAGE, DataKey.BBOX_XYXY_EDGE]
 
     transforms_list = []
 

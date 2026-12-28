@@ -104,6 +104,22 @@ def test_BoxDataset_transform(augment):
         assert torch.is_tensor(image)
 
 
+def test_horizontal_flip_preserves_box_edges() -> None:
+    """A flip mirrors every box about the image width, including boxes at the edge."""
+    csv_file = get_data("OSBS_029.csv")
+    ds = BoxDataset(
+        csv_file=csv_file,
+        root_dir=os.path.dirname(csv_file),
+        augmentations={"HorizontalFlip": {"p": 1.0}},
+    )
+
+    image, targets, path = ds[0]
+    boxes = ds.annotations_for_path(path, return_tensor=True)["boxes"]
+    expected = boxes.clone()
+    expected[:, [0, 2]] = image.shape[-1] - boxes[:, [2, 0]]
+    torch.testing.assert_close(targets["boxes"], expected)
+
+
 def test_collate():
     """Due to data augmentations the dataset class may yield empty bounding box annotations"""
     csv_file = get_data("example.csv")

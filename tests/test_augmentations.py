@@ -377,10 +377,10 @@ def test_reordering_produces_correct_output():
     assert img_wrong.shape == torch.Size([1, 3, 150, 150])
     assert img_correct.shape == torch.Size([1, 3, 150, 150])
 
-    # Flipped box: HFlip on W=100 -> x: 99-40=59, 99-10=89; VFlip on H=100 -> y: 99-30=69, 99-5=94
-    expected_box = torch.tensor([[[59., 69., 89., 94.]]])
-    assert torch.allclose(box_wrong, expected_box, atol=1.0)
-    assert torch.allclose(box_correct, expected_box, atol=1.0)
+    # Reflect box edges about the original 100 x 100 image before padding.
+    expected_box = torch.tensor([[[60., 70., 90., 95.]]])
+    torch.testing.assert_close(box_wrong, expected_box)
+    torch.testing.assert_close(box_correct, expected_box)
 
 
 if __name__ == "__main__":
