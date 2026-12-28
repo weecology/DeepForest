@@ -27,7 +27,7 @@ from deepforest.augmentations import get_transform
 
 
 class TrainingDataset(Dataset):
-    _data_keys = [DataKey.IMAGE, DataKey.BBOX_XYXY]
+    _data_keys = [DataKey.IMAGE, DataKey.BBOX_XYXY_EDGE]
 
     def __init__(
         self,
@@ -699,7 +699,7 @@ class PointDataset(TrainingDataset):
 
 
 class PolygonDataset(TrainingDataset):
-    _data_keys = [DataKey.IMAGE, DataKey.BBOX_XYXY, DataKey.MASK]
+    _data_keys = [DataKey.IMAGE, DataKey.BBOX_XYXY_EDGE, DataKey.MASK]
 
     def __init__(
         self,
