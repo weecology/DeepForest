@@ -76,10 +76,10 @@ def match_polygons(ground_truth: "gpd.GeoDataFrame", submission: "gpd.GeoDataFra
     sum assignment.
 
     For each ground truth polygon, we compute the IoUs of all
-    overlapping polygons. Intersection areas are used as the input cost matrix for the assignment and the
+    overlapping polygons. IoUs are used as the input cost matrix for the assignment and the
     algorithm is such that at most one prediction is assigned to each ground truth,
     and each prediction is only used at most once, with the solver aiming to
-    maximise the total area of intersection. The matching indices are then returned,
+    maximise the total IoU. The matching indices are then returned,
     along with their IoUs and scores, to be used in downstream metrics like recall
     and precision.
 
@@ -100,10 +100,7 @@ def match_polygons(ground_truth: "gpd.GeoDataFrame", submission: "gpd.GeoDataFra
         test_polys=submission, truth_polys=ground_truth
     )
 
-    # Cost matrix is the intersection area
-    matrix = intersections
-
-    if matrix.size == 0:
+    if intersections.size == 0:
         # No matches, early exit
         return pd.DataFrame(
             {
@@ -115,14 +112,8 @@ def match_polygons(ground_truth: "gpd.GeoDataFrame", submission: "gpd.GeoDataFra
             }
         )
 
-    # Linear sum assignment + match lookup
-    row_ind, col_ind = linear_sum_assignment(matrix, maximize=True)
-    match_for_truth = dict(zip(row_ind, col_ind, strict=False))
-
-    # Score lookup
-    pred_scores = submission["score"].to_dict() if "score" in submission.columns else {}
-
-    # IoU matrix
+    # IoU matrix, also used as the cost matrix so that a large prediction
+    # cannot take the match from a tighter one on the same ground truth
     with np.errstate(divide="ignore", invalid="ignore"):
         iou_mat = np.divide(
             intersections,
@@ -130,6 +121,13 @@ def match_polygons(ground_truth: "gpd.GeoDataFrame", submission: "gpd.GeoDataFra
             out=np.zeros_like(intersections, dtype=float),
             where=unions > 0,
         )
+
+    # Linear sum assignment + match lookup
+    row_ind, col_ind = linear_sum_assignment(iou_mat, maximize=True)
+    match_for_truth = dict(zip(row_ind, col_ind, strict=False))
+
+    # Score lookup
+    pred_scores = submission["score"].to_dict() if "score" in submission.columns else {}
 
     # build rows for every truth element (unmatched => None, IoU 0)
     records = []

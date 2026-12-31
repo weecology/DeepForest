@@ -31,6 +31,30 @@ def test_compute_IoU(m):
     assert sum(result.IoU) > 10
 
 
+def test_match_polygons_uses_iou_not_intersection_area():
+    # A tight box (IoU 0.9, intersection 90) and a large box (IoU ~0.11,
+    # intersection 100) both cover the same tree. The tight box should match.
+    ground_truth = gpd.GeoDataFrame(
+        {"image_path": ["OSBS_029.tif"], "geometry": [shapely.geometry.box(0, 0, 10, 10)]}
+    )
+    submission = gpd.GeoDataFrame(
+        {
+            "image_path": ["OSBS_029.tif", "OSBS_029.tif"],
+            "score": [0.9, 0.8],
+            "geometry": [
+                shapely.geometry.box(0, 0, 10, 9),
+                shapely.geometry.box(-5, -5, 25, 25),
+            ],
+        },
+        index=[1, 2],
+    )
+
+    result = IoU.match_polygons(ground_truth, submission)
+    assert result.shape[0] == 1
+    assert result.prediction_id.iloc[0] == 1
+    assert result.IoU.iloc[0] == pytest.approx(0.9)
+
+
 def test_match_points():
     ground_truth = gpd.GeoDataFrame(
         {
