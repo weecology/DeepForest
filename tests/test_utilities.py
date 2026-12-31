@@ -1041,6 +1041,35 @@ def test_read_file_column_names():
     assert hasattr(result, "root_dir")
 
 
+def test_read_file_label_overrides_existing_single_label():
+    """Ensure read_file(label=...) overrides an existing single label column."""
+    with pytest.warns(UserWarning, match="overriding and assigning Bird to all rows!"):
+        result = utilities.read_file(get_data("OSBS_029.csv"), label="Bird")
+
+    assert list(result["label"].unique()) == ["Bird"]
+
+
+def test_read_file_label_overrides_multiple_existing_labels():
+    """Ensure read_file(label=...) overrides multiple existing labels."""
+    df = pd.DataFrame({
+        "xmin": [0, 10],
+        "ymin": [0, 10],
+        "xmax": [5, 15],
+        "ymax": [5, 15],
+        "label": ["Tree", "Shrub"],
+        "image_path": [os.path.basename(get_data("OSBS_029.tif"))] * 2,
+    })
+
+    with pytest.warns(
+        UserWarning, match="the label argument in read_file will override these labels!"
+    ):
+        result = utilities.read_file(
+            df, root_dir=os.path.dirname(get_data("OSBS_029.tif")), label="Bird"
+        )
+
+    assert list(result["label"].unique()) == ["Bird"]
+
+
 def test_drop_empty_images():
     real = torch.rand(3, 8, 8)
     images = [real, torch.zeros(3, 8, 8), torch.ones(3, 8, 8), torch.full((3, 8, 8), 0.5)]
