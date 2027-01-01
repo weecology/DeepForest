@@ -1,16 +1,16 @@
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
-from omegaconf import OmegaConf
+import torch
 
-from deepforest import get_data
-from deepforest.utilities import load_config
+from deepforest import get_data, main
 from deepforest.scripts.train import train
+from deepforest.utilities import load_config
 
 SCRIPT = files("deepforest.scripts").joinpath("cli.py")
 
@@ -135,3 +135,43 @@ def test_cli_train_experiment_name(tmp_path):
 
     assert result.returncode == 0
     assert (tmp_path / "cli-test-name").is_dir()
+
+
+def test_cli_export_checkpoint(tmp_path):
+    data_csv = get_data("OSBS_029.csv")
+    m = main.deepforest(
+        config={
+            "model": {"name": None},
+            "num_classes": 1,
+            "label_dict": {"Tree": 0},
+            "train": {
+                "csv_file": data_csv,
+                "root_dir": os.path.dirname(data_csv),
+                "fast_dev_run": True,
+            },
+            "accelerator": "cpu",
+            "devices": 1,
+            "log_root": str(tmp_path),
+        }
+    )
+    m.trainer.fit(m)
+
+    ckpt_path = tmp_path / "model.ckpt"
+    export_dir = tmp_path / "hf_export"
+    m.save_model(str(ckpt_path))
+
+    result = subprocess.run(
+        [sys.executable, SCRIPT, "export", str(ckpt_path), "-o", str(export_dir)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.returncode == 0
+    assert (export_dir / "config.json").is_file()
+    assert (export_dir / "model.safetensors").is_file()
+
+    loaded = main.deepforest(config={"model": {"name": str(export_dir)}})
+    assert loaded.label_dict == {"Tree": 0}
+    assert loaded.model.state_dict().keys() == m.model.state_dict().keys()
+    for key, tensor in m.model.state_dict().items():
+        assert torch.equal(tensor, loaded.model.state_dict()[key])
