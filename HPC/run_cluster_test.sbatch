@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Shared Slurm entry for cluster pytest cases.
+# Shared Slurm entry for small 2-GPU cluster pytest cases.
 #
-# Default resources fit small 2-GPU validation cases. Override at submit time:
+# Default resources fit validation + crop cases. Override CASE / resources:
 #   sbatch --export=ALL,CASE=validation_empty_rank HPC/run_cluster_test.sbatch
-#   sbatch --time=00:20:00 --export=ALL,CASE=validation_empty_rank \
-#     HPC/run_cluster_test.sbatch
+#   sbatch --export=ALL,CASE=validation_uneven_nonempty HPC/run_cluster_test.sbatch
+#   sbatch --export=ALL,CASE=predict_crop_alive_dead HPC/run_cluster_test.sbatch
+#   sbatch --time=00:30:00 --partition=hpg-b200 --account=ewhite \
+#     --export=ALL,CASE=predict_crop_alive_dead HPC/run_cluster_test.sbatch
+#
+# Heavier multi-node predict cases use the thin wrappers:
+#   HPC/run_cluster_predict_test.sbatch
+#   HPC/run_cluster_predict_tile_test.sbatch
 #
 #SBATCH --job-name=deepforest-cluster-test
 #SBATCH --output=%x-%j.out
