@@ -24,7 +24,7 @@ def test_evaluate_image(m):
     predictions = m.predict_file(csv_file=csv_file, root_dir=os.path.dirname(csv_file))
     ground_truth = read_file(csv_file)
     predictions.label = 0  # Model outputs numeric class IDs
-    # Use wrapper to handle label conversion (ground_truth has "Tree", predictions have 0)
+    # Check that the evaluation wrapper still converts numeric prediction labels.
     result = evaluate.__evaluate_wrapper__(
         predictions=predictions,
         ground_df=ground_truth,

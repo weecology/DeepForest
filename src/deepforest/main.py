@@ -681,6 +681,9 @@ class deepforest(pl.LightningModule):
         )
 
         if not results.empty:
+            results["label"] = results.label.apply(
+                lambda x: self.numeric_to_label_dict.get(x, x)
+            )
             results = utilities.read_file(results, root_dir)
 
         results.root_dir = root_dir

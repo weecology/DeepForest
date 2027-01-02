@@ -476,9 +476,51 @@ def test_predict_big_file(m, big_file):
 def test_predict_small_file(m):
     csv_file = get_data("OSBS_029.csv")
     df = m.predict_file(csv_file, root_dir=os.path.dirname(csv_file))
+    assert set(df.label.unique()) == {"Tree"}
     assert set(df.columns) == {
         'label', 'score', 'image_path', 'geometry', "xmin", "ymin", "xmax", "ymax"
     }
+
+
+def test_predict_file_converts_numeric_labels(monkeypatch):
+    """predict_file should return names for known IDs and preserve unknown IDs."""
+    m = main.deepforest(
+        model=Mock(),
+        config_args={"num_classes": 2, "label_dict": {"Alive": 0, "Dead": 1}},
+    )
+    m.set_labels(m.config.label_dict)
+
+    predictions = pd.DataFrame(
+        {
+            "xmin": [1, 2, 3],
+            "ymin": [1, 2, 3],
+            "xmax": [10, 20, 30],
+            "ymax": [10, 20, 30],
+            "label": [0, 1, 42],
+            "score": [0.9, 0.8, 0.7],
+            "image_path": ["OSBS_029.tif"] * 3,
+        }
+    )
+    monkeypatch.setattr(
+        "deepforest.main.predict._dataloader_wrapper_",
+        lambda **kwargs: predictions.copy(),
+    )
+
+    csv_file = get_data("OSBS_029.csv")
+    result = m.predict_file(csv_file, root_dir=os.path.dirname(csv_file))
+
+    assert result.label.tolist() == ["Alive", "Dead", 42]
+    assert set(result.columns) == {
+        "label",
+        "score",
+        "image_path",
+        "geometry",
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+    }
+
 
 @pytest.mark.parametrize("batch_size", [1, 2])
 def test_predict_dataloader(m, batch_size, path):
